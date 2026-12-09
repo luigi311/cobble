@@ -330,22 +330,22 @@ fn settings_navigation_remains_available_during_actions() {
 
     for (width, height) in [(360, 720), (720, 360)] {
         resize(&sw, width, height, 2.);
-        let (device_x, device_y, settings_x, settings_y) = if width > height {
-            (40., 32., 40., 272.)
+        let (steps_x, steps_y, settings_x, settings_y) = if width > height {
+            (40., 32., 40., 224.)
         } else {
             (30., 688., 330., 688.)
         };
-        for page in [1, 2, 3] {
-            w.set_active_tab(5);
+        for page in [1, 2, 3, 4] {
+            w.set_active_tab(4);
             w.set_settings_page(page);
             snapshot(&w, &clock, "navigation");
-            click(&sw, device_x, device_y);
+            click(&sw, steps_x, steps_y);
             assert_eq!(w.get_active_tab(), 0);
             snapshot(&w, &clock, "navigation");
             click(&sw, settings_x, settings_y);
             assert_eq!(
                 w.get_active_tab(),
-                5,
+                4,
                 "Settings must remain reachable while busy"
             );
             assert_eq!(w.get_settings_page(), page);
@@ -411,7 +411,7 @@ fn store_browsing_and_install() {
 
     snapshot(&w, &clock, "navigation");
     click(&sw, 270., 688.);
-    assert_eq!(w.get_active_tab(), 4);
+    assert_eq!(w.get_active_tab(), 3);
     snapshot(&w, &clock, "navigation");
     click(&sw, 260., 98.); // "Apps"
     click(&sw, 60., 222.); // first section
@@ -493,24 +493,24 @@ fn responsive_pages_and_rotation() {
         (720, 150, 1.),
     ];
     let pages = [
-        ("device", 0, 0),
-        ("steps", 1, 0),
-        ("sleep", 2, 0),
-        ("heart", 3, 0),
-        ("store", 4, 0),
-        ("store-detail", 4, 0),
-        ("settings", 5, 0),
-        ("daemon", 5, 1),
-        ("device-config", 5, 3),
-        ("actions", 5, 2),
+        ("steps", 0, 0),
+        ("sleep", 1, 0),
+        ("heart", 2, 0),
+        ("store", 3, 0),
+        ("store-detail", 3, 0),
+        ("settings", 4, 0),
+        ("device-info", 4, 4),
+        ("daemon", 4, 1),
+        ("device-config", 4, 3),
+        ("actions", 4, 2),
     ];
     for (width, height, scale) in sizes {
         resize(&sw, width, height, scale);
         let rail =
             (width >= 680 && (height < 500 || width >= 900)) || (width >= 480 && height < 280);
         // Exercise the actual navigation hit areas, including the first and last tab.
-        for index in 0..6 {
-            w.set_active_tab((index + 1) % 6);
+        for index in 0..5 {
+            w.set_active_tab((index + 1) % 5);
             snapshot(&w, &clock, "navigation");
             let (x, y) = if rail {
                 scroll(&sw, 40., height as f32 / 2., 100_000.);
@@ -518,12 +518,12 @@ fn responsive_pages_and_rotation() {
                 let mut y = 8. + (index as f32 + 0.5) * row_height;
                 if y > height as f32 - 8. {
                     scroll(&sw, 40., height as f32 / 2., -100_000.);
-                    y -= (16. + 6. * row_height - height as f32).max(0.);
+                    y -= (16. + 5. * row_height - height as f32).max(0.);
                 }
                 (40., y)
             } else {
                 (
-                    (index as f32 + 0.5) * width as f32 / 6.,
+                    (index as f32 + 0.5) * width as f32 / 5.,
                     height as f32 - 32.,
                 )
             };
@@ -614,7 +614,7 @@ fn responsive_pages_and_rotation() {
             bar_end: (hour + 1) * 3600,
         })
         .collect()));
-    w.set_active_tab(1);
+    w.set_active_tab(0);
     let top = snapshot(&w, &clock, "360x720-hourly");
     sw.dispatch_event(WindowEvent::PointerScrolled {
         position: LogicalPosition::new(180., 320.),
@@ -641,14 +641,14 @@ fn responsive_pages_and_rotation() {
             .into(),
         })
         .collect()));
-    w.set_active_tab(3);
+    w.set_active_tab(2);
     snapshot(&w, &clock, "360x720-heart-day");
 
     // Applying staged settings is reachable even at the top of a long form.
     let applied = Rc::new(Cell::new(false));
     let called = applied.clone();
     w.on_apply_device_config(move || called.set(true));
-    w.set_active_tab(5);
+    w.set_active_tab(4);
     w.set_settings_page(3);
     w.set_dc_dirty(true);
     snapshot(&w, &clock, "360x720-staged-settings");
@@ -667,7 +667,7 @@ fn responsive_pages_and_rotation() {
     click(&sw, 40., 40.);
     assert_eq!(
         w.get_active_tab(),
-        5,
+        4,
         "modal must block the navigation rail"
     );
     assert_eq!(w.get_confirm_action(), "factory");
@@ -678,7 +678,7 @@ fn responsive_pages_and_rotation() {
     );
 
     // Rotation must not discard the open form, entered values, or staged watch edits.
-    w.set_active_tab(5);
+    w.set_active_tab(4);
     w.set_settings_page(1);
     w.set_cfg_adapter("hci-test".into());
     w.set_dc_dirty(true);
@@ -686,7 +686,7 @@ fn responsive_pages_and_rotation() {
     for (width, height) in [(720, 360), (540, 620), (620, 540), (360, 720)] {
         resize(&sw, width, height, 2.);
         snapshot(&w, &clock, &format!("{width}x{height}-rotation"));
-        assert_eq!(w.get_active_tab(), 5);
+        assert_eq!(w.get_active_tab(), 4);
         assert_eq!(w.get_settings_page(), 1);
         assert_eq!(w.get_cfg_adapter(), "hci-test");
         assert!(w.get_dc_dirty());
@@ -702,7 +702,7 @@ fn responsive_pages_and_rotation() {
     w.set_sleep_bars(m(vec![]));
     w.set_nap_bars(m(vec![]));
     w.set_heart_trend_has_data(false);
-    for tab in 0..6 {
+    for tab in 0..5 {
         w.set_active_tab(tab);
         w.set_settings_page(0);
         snapshot(&w, &clock, &format!("360x720-empty-{tab}"));

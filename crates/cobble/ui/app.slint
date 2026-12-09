@@ -26,16 +26,16 @@ export component AppWindow inherits Window {
         || (root.width >= 480px && root.height < 280px);
     private property <bool> expanded-rail: use-rail && root.width >= 1100px;
     private property <length> rail-width: use-rail ? (expanded-rail ? 168px : 88px) : 0px;
-    private property <bool> settings-detail: active-tab == 5 && settings-page != 0;
-    private property <bool> store-detail: active-tab == 4 && StoreState.detail-open;
-    private property <bool> show-editor-actions: active-tab == 5 && settings-page == 3 && dc-dirty;
+    private property <bool> settings-detail: active-tab == 4 && settings-page != 0;
+    private property <bool> store-detail: active-tab == 3 && StoreState.detail-open;
+    private property <bool> show-editor-actions: active-tab == 4 && settings-page == 3 && dc-dirty;
     private property <length> header-height: root.height < 500px ? 48px : 56px;
 
     // ── Status ──
     in property <bool> daemon-running: false;
     in property <bool> watch-connected: false;
 
-    // ── Device tab data ──
+    // ── Device info data ──
     in property <int>    battery-level: -1;   // 0–100, or -1 = unknown
     in property <string> wi-model;
     in property <string> wi-firmware;
@@ -247,8 +247,8 @@ export component AppWindow inherits Window {
     callback sleep-bar-tapped(int, int);
 
     // ── Internal state ──
-    in-out property <int> active-tab: 0;
-    in-out property <int> settings-page: 0;   // 0 = category list, 1 = daemon config, 2 = device actions, 3 = device config
+    in-out property <int> active-tab: 0;      // 0 = steps, 1 = sleep, 2 = heart, 3 = apps, 4 = settings
+    in-out property <int> settings-page: 0;   // 0 = category list, 1 = daemon config, 2 = device actions, 3 = device config, 4 = device info
     in-out property <bool> action-busy: false;
     in-out property <string> confirm-action: "";
     in-out property <bool> confirm-device-defaults: false;
@@ -286,8 +286,8 @@ export component AppWindow inherits Window {
                     clicked => { StoreState.detail-open = false; }
                 }
                 Text {
-                    text: root.store-detail ? StoreState.detail.title : root.settings-detail ? (root.settings-page == 1 ? "Daemon Config" : root.settings-page == 3 ? "Device Config" : "Device Actions")
-                        : root.active-tab == 0 ? "Pebble" : root.active-tab == 1 ? "Steps" : root.active-tab == 2 ? "Sleep" : root.active-tab == 3 ? "Heart" : root.active-tab == 4 ? "Apps" : "Settings";
+                    text: root.store-detail ? StoreState.detail.title : root.settings-detail ? (root.settings-page == 1 ? "Daemon Config" : root.settings-page == 3 ? "Device Config" : root.settings-page == 4 ? "Device Info" : "Device Actions")
+                        : root.active-tab == 0 ? "Steps" : root.active-tab == 1 ? "Sleep" : root.active-tab == 2 ? "Heart" : root.active-tab == 3 ? "Apps" : "Settings";
                     min-width: 0px; horizontal-stretch: 1; overflow: elide;
                     color: Palette.text; font-size: root.settings-detail || root.store-detail ? 17px : 20px; font-weight: 700; vertical-alignment: center;
                 }
@@ -319,8 +319,201 @@ export component AppWindow inherits Window {
             height: parent.height - root.header-height - (root.use-rail ? 0px : 64px) - (root.show-editor-actions ? 64px : 0px);
             clip: true;
 
-            // ── Device tab ───────────────────────────────────────────────────
+            // ── Workout tab ──────────────────────────────────────────────────
             if active-tab == 0: PageScroll {
+                content-height: workout-page.preferred-height;
+                workout-page := VerticalLayout {
+                    width: parent.width; alignment: start;
+
+                    PeriodControl {
+                        period: root.workout-period;
+                        period-label: root.workout-period-label;
+                        can-forward: root.workout-can-forward;
+                        period-changed(p) => {
+                            root.workout-period = p;
+                            root.sel-bar-start = -1;
+                            root.workout-period-changed(p);
+                        }
+                        go-back => { root.sel-bar-start = -1; root.workout-go-back(); }
+                        go-forward => { root.sel-bar-start = -1; root.workout-go-forward(); }
+                    }
+
+                    StepsChart {
+                        model: root.daily-steps;
+                        today-label: root.today-steps-label;
+                        avg-label: root.steps-avg-label;
+                        delta-label: root.steps-delta-label;
+                        delta-positive: root.steps-delta-positive;
+                        selected-bar-start <=> root.sel-bar-start;
+                        bar-tapped(s, e) => { root.bar-tapped(s, e); }
+                    }
+
+                    // "Recent Activity" row with Refresh
+                    HorizontalLayout {
+                        padding-left: 16px; padding-right: 16px; height: 52px;
+                        Text {
+                            text: "Recent Activity";
+                            color: Palette.text; font-size: 15px; font-weight: 700; vertical-alignment: center;
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        Rectangle {
+                            width: 80px; height: 48px; border-radius: 6px; background: Palette.surface;
+                            y: (parent.height - self.height) / 2;
+                            Text { text: "Refresh"; color: Palette.accent; font-size: 12px; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.sel-bar-start = -1; root.sel-sleep-bar-start = -1; root.refresh-data(); } }
+                        }
+                    }
+
+                    SessionList { model: root.sessions; }
+                }
+            }
+
+            // ── Sleep tab ────────────────────────────────────────────────────
+            if active-tab == 1: PageScroll {
+                content-height: sleep-page.preferred-height;
+                sleep-page := VerticalLayout {
+                    width: parent.width; alignment: start;
+
+                    PeriodControl {
+                        period: root.sleep-period-val;
+                        period-label: root.sleep-period-label;
+                        can-forward: root.sleep-can-forward;
+                        period-changed(p) => {
+                            root.sleep-period-val = p;
+                            root.sel-sleep-bar-start = -1;
+                            root.sleep-period-changed(p);
+                        }
+                        go-back => { root.sel-sleep-bar-start = -1; root.sleep-go-back(); }
+                        go-forward => { root.sel-sleep-bar-start = -1; root.sleep-go-forward(); }
+                    }
+
+                    SleepChart {
+                        model: root.sleep-bars;
+                        nap-model: root.nap-bars;
+                        has-sleep: root.has-sleep;
+                        has-naps: root.has-naps;
+                        max-label: root.sleep-max-label;
+                        mid-label: root.sleep-mid-label;
+                        avg-label: root.sleep-avg-label;
+                        delta-label: root.sleep-delta-label;
+                        delta-positive: root.sleep-delta-positive;
+                        weekly-averages: root.sleep-period-val == 2;
+                        selected-bar-start <=> root.sel-sleep-bar-start;
+                        selected-index <=> root.sel-sleep-bar-index;
+                        bar-tapped(s, e) => { root.sleep-bar-tapped(s, e); }
+                    }
+
+                    if root.has-naps: NapSummaryCard { summary: root.nap-summary; }
+
+                    SleepStatsPanel {
+                        stats: root.sleep-stats;
+                    }
+                }
+            }
+
+            // ── Heart tab ───────────────────────────────────────────────────
+            if active-tab == 2: PageScroll {
+                content-height: heart-page.preferred-height;
+                heart-page := VerticalLayout {
+                    width: parent.width; alignment: start;
+
+                    PeriodControl {
+                        period: root.heart-period;
+                        period-label: root.heart-period-label;
+                        can-forward: root.heart-can-forward;
+                        period-changed(p) => {
+                            root.heart-period = p;
+                            root.heart-period-changed(p);
+                        }
+                        go-back => { root.heart-go-back(); }
+                        go-forward => { root.heart-go-forward(); }
+                    }
+
+                    HeartStatsPanel {
+                        stats: root.heart-stats;
+                        trend-model: root.heart-trend-points;
+                        average-path: root.heart-average-path;
+                        resting-path: root.heart-resting-path;
+                        trend-max-label: root.heart-trend-max-label;
+                        trend-mid-label: root.heart-trend-mid-label;
+                        trend-min-label: root.heart-trend-min-label;
+                        trend-has-data: root.heart-trend-has-data;
+                    }
+                }
+            }
+
+            // ── Apps tab ─────────────────────────────────────────────────────
+            if active-tab == 3: Rectangle {
+                // Stays mounted under the details so Back keeps the scroll position.
+                StoreListPage { visible: !StoreState.detail-open; width: parent.width; height: parent.height; }
+                if StoreState.detail-open: StoreDetailPage {
+                    width: parent.width; height: parent.height;
+                    watch-connected: root.watch-connected;
+                    action-busy: root.action-busy; action-progress: root.action-progress;
+                    action-status: root.action-status; action-error: root.action-error;
+                    action-cancellable: root.action-cancellable;
+                    configure(uuid, name) => { root.configure-app(uuid, name); }
+                    cancel-configuration => { root.cancel-app-configuration(); }
+                    uninstall(uuid) => { root.uninstall-app(uuid); }
+                }
+            }
+
+            // ── Settings tab ─────────────────────────────────────────────────
+            // settings-page 0 = category menu; the details follow below.
+            if active-tab == 4 && root.settings-page == 0: PageScroll {
+                content-height: settings-menu.preferred-height;
+                settings-menu := VerticalLayout {
+                    width: parent.width;
+                    padding: 20px; spacing: 12px; alignment: start;
+
+                    // Daemon status
+                    Rectangle {
+                        background: Palette.surface; border-radius: 10px; height: 52px;
+                        HorizontalLayout {
+                            padding-left: 16px; padding-right: 16px;
+                            Text { text: "Daemon"; color: Palette.text; font-size: 14px; vertical-alignment: center; }
+                            Rectangle { horizontal-stretch: 1; }
+                            Rectangle {
+                                width: 8px; height: 8px; border-radius: 4px;
+                                y: (parent.height - self.height) / 2;
+                                background: root.daemon-running ? Palette.green : Palette.red;
+                            }
+                            Text {
+                                text: root.daemon-running ? "  Running" : "  Not running";
+                                color: root.daemon-running ? Palette.green : Palette.red;
+                                font-size: 13px; vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    // Category list
+                    SettingsRow {
+                        label: "Device Info";
+                        sublabel: !root.watch-connected ? "Watch not connected"
+                            : root.battery-level >= 0 ? "Battery " + root.battery-level + "%, model, firmware, serial"
+                            : "Battery, model, firmware, serial";
+                        clicked => { root.settings-page = 4; }
+                    }
+                    SettingsRow {
+                        label: "Daemon Config";
+                        sublabel: "Watch address, BLE adapter, logging, database";
+                        clicked => { root.settings-page = 1; }
+                    }
+                    SettingsRow {
+                        label: "Device Config";
+                        sublabel: "Read watch health and preference settings";
+                        clicked => { root.settings-page = 3; root.refresh-device-config(); }
+                    }
+                    SettingsRow {
+                        label: "Device Actions";
+                        sublabel: "Reboot, recovery, core dump, forget, factory reset";
+                        clicked => { root.action-status = ""; root.action-error = false; root.confirm-action = ""; root.settings-page = 2; }
+                    }
+                }
+            }
+
+            // ── Settings ▸ Device Info ───────────────────────────────────────
+            if active-tab == 4 && root.settings-page == 4: PageScroll {
                 content-height: device-page.preferred-height;
                 device-page := VerticalLayout {
                     width: parent.width;
@@ -404,194 +597,8 @@ export component AppWindow inherits Window {
                 }
             }
 
-            // ── Workout tab ──────────────────────────────────────────────────
-            if active-tab == 1: PageScroll {
-                content-height: workout-page.preferred-height;
-                workout-page := VerticalLayout {
-                    width: parent.width; alignment: start;
-
-                    PeriodControl {
-                        period: root.workout-period;
-                        period-label: root.workout-period-label;
-                        can-forward: root.workout-can-forward;
-                        period-changed(p) => {
-                            root.workout-period = p;
-                            root.sel-bar-start = -1;
-                            root.workout-period-changed(p);
-                        }
-                        go-back => { root.sel-bar-start = -1; root.workout-go-back(); }
-                        go-forward => { root.sel-bar-start = -1; root.workout-go-forward(); }
-                    }
-
-                    StepsChart {
-                        model: root.daily-steps;
-                        today-label: root.today-steps-label;
-                        avg-label: root.steps-avg-label;
-                        delta-label: root.steps-delta-label;
-                        delta-positive: root.steps-delta-positive;
-                        selected-bar-start <=> root.sel-bar-start;
-                        bar-tapped(s, e) => { root.bar-tapped(s, e); }
-                    }
-
-                    // "Recent Activity" row with Refresh
-                    HorizontalLayout {
-                        padding-left: 16px; padding-right: 16px; height: 52px;
-                        Text {
-                            text: "Recent Activity";
-                            color: Palette.text; font-size: 15px; font-weight: 700; vertical-alignment: center;
-                        }
-                        Rectangle { horizontal-stretch: 1; }
-                        Rectangle {
-                            width: 80px; height: 48px; border-radius: 6px; background: Palette.surface;
-                            y: (parent.height - self.height) / 2;
-                            Text { text: "Refresh"; color: Palette.accent; font-size: 12px; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; }
-                            TouchArea { clicked => { root.sel-bar-start = -1; root.sel-sleep-bar-start = -1; root.refresh-data(); } }
-                        }
-                    }
-
-                    SessionList { model: root.sessions; }
-                }
-            }
-
-            // ── Sleep tab ────────────────────────────────────────────────────
-            if active-tab == 2: PageScroll {
-                content-height: sleep-page.preferred-height;
-                sleep-page := VerticalLayout {
-                    width: parent.width; alignment: start;
-
-                    PeriodControl {
-                        period: root.sleep-period-val;
-                        period-label: root.sleep-period-label;
-                        can-forward: root.sleep-can-forward;
-                        period-changed(p) => {
-                            root.sleep-period-val = p;
-                            root.sel-sleep-bar-start = -1;
-                            root.sleep-period-changed(p);
-                        }
-                        go-back => { root.sel-sleep-bar-start = -1; root.sleep-go-back(); }
-                        go-forward => { root.sel-sleep-bar-start = -1; root.sleep-go-forward(); }
-                    }
-
-                    SleepChart {
-                        model: root.sleep-bars;
-                        nap-model: root.nap-bars;
-                        has-sleep: root.has-sleep;
-                        has-naps: root.has-naps;
-                        max-label: root.sleep-max-label;
-                        mid-label: root.sleep-mid-label;
-                        avg-label: root.sleep-avg-label;
-                        delta-label: root.sleep-delta-label;
-                        delta-positive: root.sleep-delta-positive;
-                        weekly-averages: root.sleep-period-val == 2;
-                        selected-bar-start <=> root.sel-sleep-bar-start;
-                        selected-index <=> root.sel-sleep-bar-index;
-                        bar-tapped(s, e) => { root.sleep-bar-tapped(s, e); }
-                    }
-
-                    if root.has-naps: NapSummaryCard { summary: root.nap-summary; }
-
-                    SleepStatsPanel {
-                        stats: root.sleep-stats;
-                    }
-                }
-            }
-
-            // ── Heart tab ───────────────────────────────────────────────────
-            if active-tab == 3: PageScroll {
-                content-height: heart-page.preferred-height;
-                heart-page := VerticalLayout {
-                    width: parent.width; alignment: start;
-
-                    PeriodControl {
-                        period: root.heart-period;
-                        period-label: root.heart-period-label;
-                        can-forward: root.heart-can-forward;
-                        period-changed(p) => {
-                            root.heart-period = p;
-                            root.heart-period-changed(p);
-                        }
-                        go-back => { root.heart-go-back(); }
-                        go-forward => { root.heart-go-forward(); }
-                    }
-
-                    HeartStatsPanel {
-                        stats: root.heart-stats;
-                        trend-model: root.heart-trend-points;
-                        average-path: root.heart-average-path;
-                        resting-path: root.heart-resting-path;
-                        trend-max-label: root.heart-trend-max-label;
-                        trend-mid-label: root.heart-trend-mid-label;
-                        trend-min-label: root.heart-trend-min-label;
-                        trend-has-data: root.heart-trend-has-data;
-                    }
-                }
-            }
-
-            // ── Apps tab ─────────────────────────────────────────────────────
-            if active-tab == 4: Rectangle {
-                // Stays mounted under the details so Back keeps the scroll position.
-                StoreListPage { visible: !StoreState.detail-open; width: parent.width; height: parent.height; }
-                if StoreState.detail-open: StoreDetailPage {
-                    width: parent.width; height: parent.height;
-                    watch-connected: root.watch-connected;
-                    action-busy: root.action-busy; action-progress: root.action-progress;
-                    action-status: root.action-status; action-error: root.action-error;
-                    action-cancellable: root.action-cancellable;
-                    configure(uuid, name) => { root.configure-app(uuid, name); }
-                    cancel-configuration => { root.cancel-app-configuration(); }
-                    uninstall(uuid) => { root.uninstall-app(uuid); }
-                }
-            }
-
-            // ── Settings tab ─────────────────────────────────────────────────
-            // settings-page 0 = category menu, 1 = Daemon Config detail.
-            if active-tab == 5 && root.settings-page == 0: PageScroll {
-                content-height: settings-menu.preferred-height;
-                settings-menu := VerticalLayout {
-                    width: parent.width;
-                    padding: 20px; spacing: 12px; alignment: start;
-
-                    // Daemon status
-                    Rectangle {
-                        background: Palette.surface; border-radius: 10px; height: 52px;
-                        HorizontalLayout {
-                            padding-left: 16px; padding-right: 16px;
-                            Text { text: "Daemon"; color: Palette.text; font-size: 14px; vertical-alignment: center; }
-                            Rectangle { horizontal-stretch: 1; }
-                            Rectangle {
-                                width: 8px; height: 8px; border-radius: 4px;
-                                y: (parent.height - self.height) / 2;
-                                background: root.daemon-running ? Palette.green : Palette.red;
-                            }
-                            Text {
-                                text: root.daemon-running ? "  Running" : "  Not running";
-                                color: root.daemon-running ? Palette.green : Palette.red;
-                                font-size: 13px; vertical-alignment: center;
-                            }
-                        }
-                    }
-
-                    // Category list
-                    SettingsRow {
-                        label: "Daemon Config";
-                        sublabel: "Watch address, BLE adapter, logging, database";
-                        clicked => { root.settings-page = 1; }
-                    }
-                    SettingsRow {
-                        label: "Device Config";
-                        sublabel: "Read watch health and preference settings";
-                        clicked => { root.settings-page = 3; root.refresh-device-config(); }
-                    }
-                    SettingsRow {
-                        label: "Device Actions";
-                        sublabel: "Reboot, recovery, core dump, forget, factory reset";
-                        clicked => { root.action-status = ""; root.action-error = false; root.confirm-action = ""; root.settings-page = 2; }
-                    }
-                }
-            }
-
             // ── Settings ▸ Daemon Config ──────────────────────────────────────
-            if active-tab == 5 && root.settings-page == 1: config-scroll := PageScroll {
+            if active-tab == 4 && root.settings-page == 1: config-scroll := PageScroll {
                 content-height: config-page.preferred-height;
                 private property <length> focused-top: adapter-field.has-focus ? adapter-field.y
                     : db-field.has-focus ? db-field.y : athlete-field.has-focus ? athlete-field.y
@@ -735,7 +742,7 @@ export component AppWindow inherits Window {
             }
 
             // ── Settings ▸ Device Config ──────────────────────────────────────
-            if active-tab == 5 && root.settings-page == 3: PageScroll {
+            if active-tab == 4 && root.settings-page == 3: PageScroll {
                 content-height: device-config-page.preferred-height;
                 device-config-page := VerticalLayout {
                     width: parent.width;
@@ -1058,7 +1065,7 @@ export component AppWindow inherits Window {
             }
 
             // ── Settings ▸ Device Actions ─────────────────────────────────────
-            if active-tab == 5 && root.settings-page == 2: PageScroll {
+            if active-tab == 4 && root.settings-page == 2: PageScroll {
                 content-height: actions-page.preferred-height;
                 actions-page := VerticalLayout {
                     width: parent.width;
@@ -1198,7 +1205,7 @@ export component AppWindow inherits Window {
         selected(index) => {
             // Selecting Settings keeps the current form and staged edits, even during an action.
             root.active-tab = index;
-            if index == 4 { StoreState.opened(); }
+            if index == 3 { StoreState.opened(); }
         }
     }
 
