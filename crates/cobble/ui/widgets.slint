@@ -20,14 +20,14 @@ export component NavigationBar inherits Rectangle {
     in property <int> active-index;
     callback selected(int);
     background: Palette.header;
-    private property <length> row-height: root.height < 336px ? 48px : 64px;
+    private property <length> row-height: root.height < 400px ? 48px : 64px;
     Flickable {
         content-width: self.width;
-        content-height: root.rail ? max(self.height, 16px + 5 * root.row-height) : self.height;
-        for label[index] in ["Device", "Steps", "Sleep", "Heart", "Settings"]: Rectangle {
-            x: root.rail ? 8px : index * root.width / 5;
+        content-height: root.rail ? max(self.height, 16px + 6 * root.row-height) : self.height;
+        for label[index] in ["Device", "Steps", "Sleep", "Heart", "Apps", "Settings"]: Rectangle {
+            x: root.rail ? 8px : index * root.width / 6;
             y: root.rail ? 8px + index * root.row-height : 0px;
-            width: root.rail ? root.width - 16px : root.width / 5;
+            width: root.rail ? root.width - 16px : root.width / 6;
             height: root.rail ? root.row-height : root.height;
             border-radius: 10px;
             background: index == root.active-index ? Palette.surface : transparent;
@@ -51,7 +51,7 @@ export component NavigationBar inherits Rectangle {
                     Rectangle { x: 17px; y: 2px; width: 6px; height: 18px; border-radius: 1px; background: parent.bar-color; }
                 }
                 if index != 1: Text {
-                    text: index == 0 ? "◉" : index == 2 ? "☽" : index == 3 ? "♥" : "⚙";
+                    text: index == 0 ? "◉" : index == 2 ? "☽" : index == 3 ? "♥" : index == 4 ? "▦" : "⚙";
                     font-size: 21px; horizontal-alignment: center; vertical-alignment: center;
                     color: index == root.active-index ? Palette.accent : Palette.muted;
                 }
@@ -213,6 +213,28 @@ export component ActionButton inherits Rectangle {
             if (event.text == Key.Space || event.text == Key.Return) { root.clicked(); accept } else { reject }
         }
         TouchArea { clicked => { if (root.enabled) { root.clicked(); } } }
+    }
+}
+
+// ─── Install progress bar ─────────────────────────────────────────────────────
+
+export component InstallProgress inherits VerticalLayout {
+    in property <string> status;
+    in property <int> progress;
+    spacing: 6px;
+    HorizontalLayout {
+        spacing: 8px;
+        Text { text: root.status; overflow: elide; min-width: 0px; horizontal-stretch: 1; color: Palette.accent; font-size: 13px; }
+        Text { text: root.progress + "%"; color: Palette.accent; font-size: 13px; }
+    }
+    Rectangle {
+        height: 8px; border-radius: 4px; background: Palette.surface;
+        Rectangle {
+            x: 0px;
+            width: parent.width * root.progress / 100;
+            height: parent.height; border-radius: 4px; background: Palette.accent;
+            animate width { duration: 120ms; easing: ease-in-out; }
+        }
     }
 }
 

@@ -18,7 +18,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tracing::{debug, info, warn};
 
 slint::include_modules!();
+mod appstore;
 mod device_settings;
+mod store_view;
 use device_settings::{
     LANGUAGES, NOTIFICATION_TEXT_SIZES, TEXT_SIZES, hrm_choices, hrm_interval_patch,
     preference_choices, preference_patch, text_size_key,
@@ -107,6 +109,13 @@ fn main() -> anyhow::Result<()> {
 
     refresh_wellness_status(window.as_weak(), rt.handle());
     refresh_installed_apps(window.as_weak(), rt.handle());
+    if let Err(error) = store_view::connect(&window, rt.handle()) {
+        // The rest of the GUI works without HTTPS support.
+        warn!("app store unavailable: {error:#}");
+        window
+            .global::<StoreState>()
+            .set_error("The app store is unavailable on this system.".into());
+    }
 
     {
         let weak = window.as_weak();
@@ -1018,63 +1027,14 @@ fn main() -> anyhow::Result<()> {
 
                     let file_name = file.file_name();
                     let file_path = file.path().to_path_buf();
-                    let status = format!("Installing {file_name}…");
-                    let status_weak = weak.clone();
-                    slint::invoke_from_event_loop(move || {
-                        if let Some(w) = status_weak.upgrade() {
-                            w.set_action_progress(0);
-                            w.set_action_status(status.into());
-                        }
-                    })
-                    .ok();
-
-                    let result = async {
-                        let pbw = tokio::fs::read(&file_path).await.map_err(|error| {
-                            cobble_client::Error::Failure(format!(
-                                "read PBW file {}: {error}",
-                                file_path.display()
-                            ))
-                        })?;
-                        let client = CobbleClient::new().await?;
-                        let progress_weak = weak.clone();
-                        client
-                            .install_pbw_bytes_with_progress(pbw, move |transferred, total| {
-                                let percent = if total == 0 {
-                                    100
-                                } else {
-                                    (u64::from(transferred) * 100 / u64::from(total)) as u32
-                                } as i32;
-                                let update_weak = progress_weak.clone();
-                                slint::invoke_from_event_loop(move || {
-                                    if let Some(w) = update_weak.upgrade() {
-                                        w.set_action_progress(percent);
-                                    }
-                                })
-                                .ok();
-                            })
-                            .await
-                            .map(|_| ())
-                    }
-                    .await;
-                    slint::invoke_from_event_loop(move || {
-                        if let Some(w) = weak.upgrade() {
-                            w.set_action_busy(false);
-                            w.set_action_progress(-1);
-                            match result {
-                                Ok(()) => {
-                                    w.set_action_error(false);
-                                    w.set_action_status("PBW installed successfully.".into());
-                                }
-                                Err(error) => {
-                                    w.set_action_error(true);
-                                    w.set_action_status(
-                                        action_error_message(&error.to_string()).into(),
-                                    );
-                                }
-                            }
-                        }
-                    })
-                    .ok();
+                    let result = match tokio::fs::read(&file_path).await {
+                        Ok(pbw) => install_pbw_bytes(&weak, &file_name, pbw).await,
+                        Err(error) => Err(cobble_client::Error::Failure(format!(
+                            "read PBW file {}: {error}",
+                            file_path.display()
+                        ))),
+                    };
+                    finish_install(weak, result, "PBW installed successfully.".into());
                 });
             }
         });
@@ -1402,9 +1362,58 @@ fn spawn_action<F, Fut>(
     });
 }
 
+/// Send a PBW to the daemon, mirroring watch transfer progress in the window.
+async fn install_pbw_bytes(
+    weak: &slint::Weak<AppWindow>,
+    name: &str,
+    pbw: Vec<u8>,
+) -> cobble_client::Result<()> {
+    let status = format!("Installing {name}…");
+    weak.upgrade_in_event_loop(move |w| {
+        w.set_action_progress(0);
+        w.set_action_status(status.into());
+    })
+    .ok();
+    let client = CobbleClient::new().await?;
+    let progress_weak = weak.clone();
+    client
+        .install_pbw_bytes_with_progress(pbw, move |transferred, total| {
+            let percent = if total == 0 {
+                100
+            } else {
+                (u64::from(transferred) * 100 / u64::from(total)) as i32
+            };
+            progress_weak
+                .upgrade_in_event_loop(move |w| w.set_action_progress(percent))
+                .ok();
+        })
+        .await
+        .map(|_| ())
+}
+
+/// Release the action lock taken for an install and report its outcome.
+fn finish_install(
+    weak: slint::Weak<AppWindow>,
+    result: cobble_client::Result<()>,
+    success: String,
+) {
+    weak.upgrade_in_event_loop(move |w| {
+        w.set_action_busy(false);
+        w.set_action_progress(-1);
+        w.set_action_error(result.is_err());
+        w.set_action_status(match result {
+            Ok(()) => success.into(),
+            Err(error) => action_error_message(&error.to_string()).into(),
+        });
+    })
+    .ok();
+}
+
 fn action_error_message(error: &str) -> String {
     let lower = error.to_ascii_lowercase();
-    if lower.contains("not connected") || lower.contains("disconnected") {
+    if lower.contains("app store download") {
+        "The app could not be downloaded. Check your internet connection and try again.".into()
+    } else if lower.contains("not connected") || lower.contains("disconnected") {
         "The watch disconnected before the action completed.".into()
     } else if lower.contains("timeout") || lower.contains("timed out") {
         "The watch did not respond in time. Please reconnect and try again.".into()
@@ -1506,6 +1515,7 @@ fn apply_installed_apps(window: &AppWindow, apps: Vec<cobble_client::InstalledAp
         })
         .collect();
     window.set_installed_apps(ModelRc::new(VecModel::from(apps)));
+    store_view::sync_installed(window);
 }
 
 async fn wait_for_wellness_sync(client: &CobbleClient) -> Result<VarDict, String> {
@@ -1596,6 +1606,7 @@ fn apply_status(w: &AppWindow, ev: StatusEvent) {
             w.set_wi_serial(info.serial.into());
             w.set_wi_bt(info.bt_address.into());
             w.set_wi_language(info.language.into());
+            w.global::<StoreState>().invoke_watch_changed();
         }
         StatusEvent::DaemonConfigChanged(_) => {}
         StatusEvent::DeviceConfigChanged { .. } => {}
