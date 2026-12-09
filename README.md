@@ -499,7 +499,7 @@ unchanged Cobble payload, but it is not a remote conflict-resolution system.
 - [x] Pings
 - [x] App launch / stop (+ inbound run-state events)
 - [x] AppMessage
-- [x] Time sync
+- [x] Time sync (on connect and on system timezone change)
 - [ ] Notifications
   - [x] Send
   - [ ] Actions

@@ -36,6 +36,7 @@ mod notify_monitor;
 mod pkjs;
 mod service;
 mod supervisor;
+mod timezone_monitor;
 mod weather;
 
 use cobble_db::AppDb;
@@ -268,6 +269,9 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             call_monitor::run_call_monitor(daemon5, rx).await;
         });
     }
+
+    // Re-sync the watch clock whenever the system timezone changes.
+    tokio::spawn(timezone_monitor::run_timezone_monitor(daemon.clone()));
 
     // Start the weather provider: Location portal → Open-Meteo → watch.
     {
