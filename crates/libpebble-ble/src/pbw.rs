@@ -1,15 +1,13 @@
 //! PBW archive parsing and watch-variant selection.
 
-use std::io::{Cursor, Read};
-
 use serde::Deserialize;
 use uuid::Uuid;
-use zip::{ZipArchive, result::ZipError};
 
-use crate::{PebbleError, WatchType};
+use crate::{PebbleError, WatchType, archive};
 
+/// Archive kind named in error messages.
+const KIND: &str = "PBW";
 const MAX_PBW_SIZE: usize = 32 * 1024 * 1024;
-const MAX_BLOB_SIZE: u64 = 16 * 1024 * 1024;
 const BINARY_HEADER_SIZE: usize = 120;
 const BINARY_SENTINEL: &[u8; 8] = b"PBLAPP\0\0";
 
@@ -162,7 +160,7 @@ fn parse_app_info(bytes: &[u8]) -> Result<AppInfo, PebbleError> {
             bytes.len()
         )));
     }
-    serde_json::from_slice(&required_entry(bytes, "appinfo.json")?)
+    serde_json::from_slice(&archive::required_entry(bytes, KIND, "appinfo.json")?)
         .map_err(|error| PebbleError::Other(format!("invalid PBW appinfo.json: {error}")))
 }
 
@@ -198,7 +196,7 @@ fn select_manifest(
 }
 
 fn optional_json_entry(bytes: &[u8], name: &str) -> Result<Option<Manifest>, PebbleError> {
-    let Some(data) = optional_entry(bytes, name)? else {
+    let Some(data) = archive::optional_entry(bytes, KIND, name)? else {
         return Ok(None);
     };
     serde_json::from_slice(&data)
@@ -207,58 +205,7 @@ fn optional_json_entry(bytes: &[u8], name: &str) -> Result<Option<Manifest>, Peb
 }
 
 fn manifest_entry(bytes: &[u8], prefix: &str, blob: &ManifestBlob) -> Result<Vec<u8>, PebbleError> {
-    if blob.name.contains('/') || blob.name.contains('\\') || blob.name == "." || blob.name == ".."
-    {
-        return Err(PebbleError::Other(format!(
-            "invalid PBW manifest entry name {:?}",
-            blob.name
-        )));
-    }
-    let path = format!("{prefix}{}", blob.name);
-    let data = required_entry(bytes, &path)?;
-    if data.len() as u64 != blob.size {
-        return Err(PebbleError::Other(format!(
-            "PBW {path} size mismatch: manifest says {}, archive contains {}",
-            blob.size,
-            data.len()
-        )));
-    }
-    Ok(data)
-}
-
-fn required_entry(bytes: &[u8], name: &str) -> Result<Vec<u8>, PebbleError> {
-    optional_entry(bytes, name)?
-        .ok_or_else(|| PebbleError::Other(format!("PBW does not contain required entry {name}")))
-}
-
-fn optional_entry(bytes: &[u8], name: &str) -> Result<Option<Vec<u8>>, PebbleError> {
-    let mut archive = ZipArchive::new(Cursor::new(bytes))
-        .map_err(|error| PebbleError::Other(format!("invalid PBW ZIP archive: {error}")))?;
-    let mut entry = match archive.by_name(name) {
-        Ok(entry) => entry,
-        Err(ZipError::FileNotFound) => return Ok(None),
-        Err(error) => {
-            return Err(PebbleError::Other(format!(
-                "failed to read PBW entry {name}: {error}"
-            )));
-        }
-    };
-    if entry.is_dir() {
-        return Err(PebbleError::Other(format!(
-            "PBW entry {name} is a directory"
-        )));
-    }
-    if entry.size() > MAX_BLOB_SIZE {
-        return Err(PebbleError::Other(format!(
-            "PBW entry {name} is too large ({} bytes)",
-            entry.size()
-        )));
-    }
-    let mut data = Vec::with_capacity(entry.size() as usize);
-    entry
-        .read_to_end(&mut data)
-        .map_err(|error| PebbleError::Other(format!("failed to decompress PBW {name}: {error}")))?;
-    Ok(Some(data))
+    archive::manifest_entry(bytes, KIND, prefix, &blob.name, blob.size)
 }
 
 fn parse_binary_header(data: &[u8]) -> Result<BinaryHeader, PebbleError> {
@@ -289,7 +236,7 @@ fn version_bytes(version: &str) -> (u8, u8) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
+    use std::io::{Cursor, Write};
     use zip::{ZipWriter, write::SimpleFileOptions};
 
     fn binary(icon: u32) -> Vec<u8> {

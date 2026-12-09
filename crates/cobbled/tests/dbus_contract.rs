@@ -62,6 +62,8 @@ exit 1
         "InstallPbw",
         "ListInstalledApps",
         "UninstallApp",
+        "InspectFirmware",
+        "InstallFirmware",
         "RequestAppConfiguration",
         "SubmitAppConfiguration",
     ] {
@@ -75,6 +77,7 @@ exit 1
         "DeviceConfigChanged",
         "ConnectionChanged",
         "InstallPbwProgress",
+        "InstallFirmwareProgress",
         "InstalledAppsChanged",
     ] {
         assert!(
@@ -85,6 +88,7 @@ exit 1
     assert!(xml.contains("<arg name=\"expected_revision\" type=\"t\" direction=\"in\"/>"));
     assert!(xml.contains("<arg name=\"patch\" type=\"a{sv}\" direction=\"in\"/>"));
     assert!(xml.contains("<arg name=\"pbw\" type=\"ay\" direction=\"in\"/>"));
+    assert!(xml.contains("<arg name=\"pbz\" type=\"ay\" direction=\"in\"/>"));
     assert!(xml.contains("<arg name=\"transferred_bytes\" type=\"u\"/>"));
     assert!(xml.contains("<arg name=\"total_bytes\" type=\"u\"/>"));
     assert!(xml.contains("<arg name=\"app_uuid\" type=\"s\" direction=\"in\"/>"));

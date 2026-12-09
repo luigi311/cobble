@@ -2,9 +2,11 @@
 //!
 //! Platform: Linux only. Requires a running BlueZ >= 5.48.
 
+mod archive;
 pub mod endpoints;
 pub mod error;
 pub mod pbw;
+pub mod pbz;
 pub mod transport;
 pub mod uuids;
 
@@ -42,6 +44,7 @@ pub use endpoints::watch_pref::{
 };
 pub use error::PebbleError;
 pub use pbw::{PbwBundle, PbwInfo};
+pub use pbz::{FirmwareInfo, PbzBundle};
 pub use pebble::{
     AckHandler, AppFetchHandler, AppMessageHandler, AppRunStateHandler, BatteryHandler,
     HealthDataHandler, InstallProgress, MusicActionHandler, NackHandler, Pebble,

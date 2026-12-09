@@ -1038,6 +1038,97 @@ fn main() -> anyhow::Result<()> {
                 });
             }
         });
+        // Validated firmware waiting for the user to confirm the installation.
+        let pending_firmware = Arc::new(std::sync::Mutex::new(Vec::new()));
+        window.on_choose_firmware({
+            let rt = rt_handle.clone();
+            let w = w.clone();
+            let pending_firmware = Arc::clone(&pending_firmware);
+            move || {
+                let Some(window) = w.upgrade() else { return };
+                if window.get_action_busy() {
+                    return;
+                }
+                window.set_action_busy(true);
+                window.set_action_error(false);
+                window.set_action_progress(-1);
+                window.set_action_status("Choose a firmware file…".into());
+                drop(window);
+
+                let weak = w.clone();
+                let pending_firmware = Arc::clone(&pending_firmware);
+                rt.spawn(async move {
+                    let selected = rfd::AsyncFileDialog::new()
+                        .set_title("Install Pebble Firmware")
+                        .add_filter("Pebble firmware", &["pbz"])
+                        .pick_file()
+                        .await;
+                    if selected.is_some() {
+                        weak.upgrade_in_event_loop(|w| {
+                            w.set_action_status("Checking the firmware file…".into());
+                        })
+                        .ok();
+                    }
+                    let prompt = match selected {
+                        Some(file) => Some(check_firmware_file(file.path()).await),
+                        None => None,
+                    };
+                    weak.upgrade_in_event_loop(move |w| {
+                        w.set_action_busy(false);
+                        w.set_action_status("".into());
+                        match prompt {
+                            Some(Ok((pbz, prompt))) => {
+                                *pending_firmware.lock().unwrap() = pbz;
+                                w.set_firmware_prompt(prompt.into());
+                                w.set_confirm_action("firmware".into());
+                            }
+                            Some(Err(error)) => {
+                                w.set_action_error(true);
+                                w.set_action_status(
+                                    action_error_message(&error.to_string()).into(),
+                                );
+                            }
+                            None => {}
+                        }
+                    })
+                    .ok();
+                });
+            }
+        });
+        window.on_install_firmware({
+            let rt = rt_handle.clone();
+            let w = w.clone();
+            move || {
+                let Some(window) = w.upgrade() else { return };
+                let pbz = std::mem::take(&mut *pending_firmware.lock().unwrap());
+                if window.get_action_busy() || pbz.is_empty() {
+                    return;
+                }
+                window.set_action_busy(true);
+                window.set_action_error(false);
+                window.set_installing_firmware(true);
+                window.set_action_progress(0);
+                window.set_action_status("Keep the watch nearby and charged.".into());
+                drop(window);
+
+                let weak = w.clone();
+                rt.spawn(async move {
+                    let result = async {
+                        CobbleClient::new()
+                            .await?
+                            .install_firmware_bytes_with_progress(pbz, show_progress(&weak))
+                            .await
+                            .map(|_| ())
+                    }
+                    .await;
+                    finish_install(
+                        weak,
+                        result,
+                        "Firmware sent. Check the watch's version once it reconnects. If it has not changed, restart the watch before trying again.".into(),
+                    );
+                });
+            }
+        });
         window.on_uninstall_app({
             let rt = rt_handle.clone();
             let w = w.clone();
@@ -1375,20 +1466,49 @@ async fn install_pbw_bytes(
     })
     .ok();
     let client = CobbleClient::new().await?;
-    let progress_weak = weak.clone();
     client
-        .install_pbw_bytes_with_progress(pbw, move |transferred, total| {
-            let percent = if total == 0 {
-                100
-            } else {
-                (u64::from(transferred) * 100 / u64::from(total)) as i32
-            };
-            progress_weak
-                .upgrade_in_event_loop(move |w| w.set_action_progress(percent))
-                .ok();
-        })
+        .install_pbw_bytes_with_progress(pbw, show_progress(weak))
         .await
         .map(|_| ())
+}
+
+/// Callback mirroring acknowledged transfer bytes in the progress bar.
+fn show_progress(weak: &slint::Weak<AppWindow>) -> impl FnMut(u32, u32) + use<> {
+    let weak = weak.clone();
+    move |transferred, total| {
+        let percent = if total == 0 {
+            100
+        } else {
+            (u64::from(transferred) * 100 / u64::from(total)) as i32
+        };
+        weak.upgrade_in_event_loop(move |w| w.set_action_progress(percent))
+            .ok();
+    }
+}
+
+/// Read a firmware file and have the daemon check it against the watch.
+/// Returns its bytes and the text asking the user to confirm the update.
+async fn check_firmware_file(path: &std::path::Path) -> cobble_client::Result<(Vec<u8>, String)> {
+    let pbz = tokio::fs::read(path).await.map_err(|error| {
+        cobble_client::Error::Failure(format!("read firmware file {}: {error}", path.display()))
+    })?;
+    let info = CobbleClient::new()
+        .await?
+        .inspect_firmware_bytes(pbz.clone())
+        .await?;
+    let text = |key: &str| {
+        info.get(key)
+            .and_then(|value| <&str>::try_from(value).ok())
+            .unwrap_or("unknown")
+    };
+    let prompt = format!(
+        "This replaces {} with {} on your {} watch. It can take several minutes; keep the watch \
+         nearby and charged. The watch restarts when it is done.",
+        text("running_version"),
+        text("version"),
+        text("board"),
+    );
+    Ok((pbz, prompt))
 }
 
 /// Release the action lock taken for an install and report its outcome.
@@ -1399,6 +1519,7 @@ fn finish_install(
 ) {
     weak.upgrade_in_event_loop(move |w| {
         w.set_action_busy(false);
+        w.set_installing_firmware(false);
         w.set_action_progress(-1);
         w.set_action_error(result.is_err());
         w.set_action_status(match result {
@@ -1413,12 +1534,22 @@ fn action_error_message(error: &str) -> String {
     let lower = error.to_ascii_lowercase();
     if lower.contains("app store download") {
         "The app could not be downloaded. Check your internet connection and try again.".into()
+    } else if let Some(start) = error.find("Firmware was sent") {
+        // Checked first: the parenthesized cause may match a generic message below.
+        error[start..].into()
+    } else if lower.contains("read pbw file") {
+        "The PBW file could not be read. Check its path and permissions.".into()
+    } else if lower.contains("read firmware file") {
+        "The firmware file could not be read. Check its path and permissions.".into()
     } else if lower.contains("not connected") || lower.contains("disconnected") {
         "The watch disconnected before the action completed.".into()
     } else if lower.contains("timeout") || lower.contains("timed out") {
         "The watch did not respond in time. Please reconnect and try again.".into()
-    } else if lower.contains("read pbw file") {
-        "The PBW file could not be read. Check its path and permissions.".into()
+    } else if lower.contains("pbz") {
+        "The selected file is not a valid firmware file.".into()
+    } else if let Some(start) = error.find("Firmware ") {
+        // The daemon's firmware checks already explain the problem to the user.
+        error[start..].into()
     } else if lower.contains("pbw") && lower.contains("no variant") {
         "The PBW does not contain a compatible build for this watch.".into()
     } else if lower.contains("invalid pbw") || lower.contains("pblapp") {

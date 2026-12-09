@@ -61,6 +61,7 @@ use crate::{
 
 mod connection;
 mod dispatch;
+mod firmware;
 mod inner;
 mod language;
 mod lifecycle;
@@ -73,6 +74,9 @@ pub use inner::{
     WatchPrefHandler,
 };
 pub(crate) use inner::{PebbleInner, RawScreenshot, ScreenshotAccumulator};
+
+/// How long the watch may take to answer an ordinary PutBytes command.
+const PUT_BYTES_TIMEOUT: Duration = Duration::from_secs(20);
 
 pub struct Pebble {
     pub address: String,
@@ -89,14 +93,17 @@ pub struct Pebble {
     cancel_epoch: std::sync::atomic::AtomicU64,
 }
 
-/// Confirmed byte-level progress for a PBW installation.
+/// Confirmed byte-level progress for a PBW or firmware installation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InstallProgress {
-    /// Payload bytes acknowledged by the watch across all PBW objects.
+    /// Payload bytes acknowledged by the watch across all objects.
     pub transferred_bytes: u32,
-    /// Total executable, resource, and worker payload bytes to transfer.
+    /// Total payload bytes to transfer.
     pub total_bytes: u32,
 }
+
+/// Payload bytes sent per PutBytes command.
+const PUT_CHUNK_SIZE: usize = 2000;
 
 fn initial_install_progress(bundle: &PbwBundle) -> Result<InstallProgress, PebbleError> {
     let total_bytes = std::iter::once(bundle.executable.len())
@@ -453,6 +460,7 @@ impl Pebble {
             inner.language_pending.clear();
             inner.app_fetch_pending.clear();
             inner.put_bytes_pending.take();
+            inner.firmware_start_pending.take();
             inner.blob_db_version = 0;
             inner.observed_preferences.clear();
             if let Some(acc) = inner.screenshot.take() {
@@ -1041,42 +1049,70 @@ impl Pebble {
     {
         let size = u32::try_from(data.len())
             .map_err(|_| PebbleError::Other("PBW object exceeds PutBytes size limit".into()))?;
-        let init = self
-            .send_put_bytes_confirmed(&build_app_init(size, object_type, app_id), None, "init")
+        let cookie = self
+            .transfer_object(
+                &build_app_init(size, object_type, app_id),
+                PUT_BYTES_TIMEOUT,
+                data,
+                progress,
+                on_progress,
+            )
             .await?;
-        let cookie = init.cookie;
+        self.install_object(cookie).await
+    }
+
+    /// Transfer and commit one object, returning the cookie that installs it.
+    /// The watch is told to abort if this fails or is cancelled part-way.
+    async fn transfer_object<F>(
+        &self,
+        init: &[u8],
+        init_timeout: Duration,
+        data: &[u8],
+        progress: &mut InstallProgress,
+        on_progress: &mut F,
+    ) -> Result<u32, PebbleError>
+    where
+        F: FnMut(InstallProgress),
+    {
+        let cookie = self
+            .send_put_bytes_confirmed(init, None, "init", init_timeout)
+            .await?
+            .cookie;
         let mut session_guard = PutBytesSessionGuard {
             pebble: self,
             cookie,
             finished: false,
         };
-        let transfer = async {
-            for chunk in data.chunks(2000) {
-                let put =
-                    build_put(cookie, chunk).map_err(|error| PebbleError::Other(error.into()))?;
-                self.send_put_bytes_confirmed(&put, Some(cookie), "put")
-                    .await?;
-                let chunk_size = u32::try_from(chunk.len()).expect("PutBytes chunks fit in u32");
-                progress.transferred_bytes = progress
-                    .transferred_bytes
-                    .checked_add(chunk_size)
-                    .expect("PBW payload total was validated before transfer");
-                on_progress(*progress);
-            }
-            let crc32 = calculate_crc32(data);
-            self.send_put_bytes_confirmed(&build_commit(cookie, crc32), Some(cookie), "commit")
+        for chunk in data.chunks(PUT_CHUNK_SIZE) {
+            let put = build_put(cookie, chunk).map_err(|error| PebbleError::Other(error.into()))?;
+            self.send_put_bytes_confirmed(&put, Some(cookie), "put", PUT_BYTES_TIMEOUT)
                 .await?;
-            // libpebble3 waits for an ACK here but deliberately does not rely
-            // on the returned cookie, which is inconsistent on some firmware.
-            self.send_put_bytes_confirmed(&build_install(cookie), None, "install")
-                .await?;
-            Ok(())
+            let chunk_size = u32::try_from(chunk.len()).expect("PutBytes chunks fit in u32");
+            progress.transferred_bytes = progress
+                .transferred_bytes
+                .checked_add(chunk_size)
+                .expect("payload total was validated before transfer");
+            on_progress(*progress);
         }
-        .await;
-        if transfer.is_ok() {
-            session_guard.finished = true;
-        }
-        transfer
+        self.send_put_bytes_confirmed(
+            &build_commit(cookie, calculate_crc32(data)),
+            Some(cookie),
+            "commit",
+            PUT_BYTES_TIMEOUT,
+        )
+        .await?;
+        // A commit ends the watch's transfer session, so there is nothing left to abort.
+        session_guard.finished = true;
+        Ok(cookie)
+    }
+
+    /// Install an object previously committed by [`Self::transfer_object`].
+    async fn install_object(&self, cookie: u32) -> Result<(), PebbleError> {
+        // libpebble3 waits for an ACK here but deliberately does not rely
+        // on the returned cookie, which is inconsistent on some firmware.
+        self.send_put_bytes_confirmed(&build_install(cookie), None, "install", PUT_BYTES_TIMEOUT)
+            .await?;
+        Ok(())
     }
 
     async fn send_put_bytes_confirmed(
@@ -1084,6 +1120,7 @@ impl Pebble {
         payload: &[u8],
         expected_cookie: Option<u32>,
         phase: &'static str,
+        wait: Duration,
     ) -> Result<PutBytesResponse, PebbleError> {
         let (sender, receiver) = oneshot::channel();
         {
@@ -1100,9 +1137,9 @@ impl Pebble {
         };
         self.send_pebble(Endpoint::PutBytes, payload)?;
         let mut connected = self.connected_rx.clone();
-        let response = match timeout(Duration::from_secs(20), async {
+        let response = match timeout(wait, async {
             tokio::select! {
-                response = receiver => response.map_err(|_| PebbleError::Other(format!("PutBytes {phase} response channel closed"))),
+                response = receiver => response.map_err(|_| PebbleError::NotConnected),
                 _ = wait_for_disconnected(&mut connected) => Err(PebbleError::NotConnected),
             }
         })

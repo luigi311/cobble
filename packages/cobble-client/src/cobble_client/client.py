@@ -56,7 +56,7 @@ BatteryHandler = Callable[[int | None], None]
 AppRunStateHandler = Callable[[str, bool], None]
 # media-control action name from the watch (play/pause/next_track/…)
 MusicActionHandler = Callable[[str], None]
-# bytes acknowledged by the watch, total PBW payload bytes
+# bytes acknowledged by the watch, total PBW or firmware payload bytes
 InstallProgressHandler = Callable[[int, int], None]
 DeviceConfigChangedHandler = Callable[[int, DeviceConfigState], None]
 DaemonConfigChangedHandler = Callable[[int], None]
@@ -105,6 +105,7 @@ class CobbleClient:
         self._app_run_state_handlers: list[AppRunStateHandler] = []
         self._music_action_handlers: list[MusicActionHandler] = []
         self._install_progress_handlers: list[InstallProgressHandler] = []
+        self._firmware_progress_handlers: list[InstallProgressHandler] = []
         self._device_config_handlers: list[DeviceConfigChangedHandler] = []
         self._daemon_config_handlers: list[DaemonConfigChangedHandler] = []
         self._installed_apps_handlers: list[InstalledAppsChangedHandler] = []
@@ -161,6 +162,9 @@ class CobbleClient:
         self._iface.on_app_run_state_changed(self._dispatch_app_run_state)
         self._iface.on_music_action_received(self._dispatch_music_action)
         self._iface.on_install_pbw_progress(self._dispatch_install_progress)
+        # Daemons that predate firmware installation do not export this signal.
+        if hasattr(self._iface, "on_install_firmware_progress"):
+            self._iface.on_install_firmware_progress(self._dispatch_firmware_progress)
         self._iface.on_installed_apps_changed(self._dispatch_installed_apps_changed)
 
     async def close(self) -> None:
@@ -263,6 +267,33 @@ class CobbleClient:
         pbw = Path(path).read_bytes()
         try:
             raw = await self._iface.call_install_pbw(pbw)
+        except DBusError as e:
+            raise self._translate(e) from e
+        return {key: _unwrap(value) for key, value in raw.items()}
+
+    async def inspect_firmware(self, path: str | Path) -> dict:
+        """Check a PBZ firmware file against the watch without installing it.
+
+        Returns the file's version and board, plus the watch's running_version.
+        """
+        self._require_iface()
+        pbz = Path(path).read_bytes()
+        try:
+            raw = await self._iface.call_inspect_firmware(pbz)
+        except DBusError as e:
+            raise self._translate(e) from e
+        return {key: _unwrap(value) for key, value in raw.items()}
+
+    async def install_firmware(self, path: str | Path) -> dict:
+        """Install a PBZ firmware file and return its version and board.
+
+        Takes several minutes, and returns once the watch has disconnected to
+        reboot into the new firmware.
+        """
+        self._require_iface()
+        pbz = Path(path).read_bytes()
+        try:
+            raw = await self._iface.call_install_firmware(pbz)
         except DBusError as e:
             raise self._translate(e) from e
         return {key: _unwrap(value) for key, value in raw.items()}
@@ -837,6 +868,13 @@ class CobbleClient:
         self._install_progress_handlers.append(fn)
         return fn
 
+    def on_firmware_progress(
+        self, fn: InstallProgressHandler
+    ) -> InstallProgressHandler:
+        """Register a handler receiving acknowledged and total firmware payload bytes."""
+        self._firmware_progress_handlers.append(fn)
+        return fn
+
     def on_installed_apps_changed(
         self, fn: InstalledAppsChangedHandler
     ) -> InstalledAppsChangedHandler:
@@ -918,6 +956,10 @@ class CobbleClient:
 
     def _dispatch_install_progress(self, transferred_bytes: int, total_bytes: int) -> None:
         for h in self._install_progress_handlers:
+            _safe(h, int(transferred_bytes), int(total_bytes))
+
+    def _dispatch_firmware_progress(self, transferred_bytes: int, total_bytes: int) -> None:
+        for h in self._firmware_progress_handlers:
             _safe(h, int(transferred_bytes), int(total_bytes))
 
     def _dispatch_installed_apps_changed(self) -> None:

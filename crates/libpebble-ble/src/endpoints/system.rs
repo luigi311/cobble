@@ -135,7 +135,7 @@ impl Ord for FirmwareVersion {
 /// Parse a firmware version tag like "v4.0.1-tag" into `(major, minor, patch, suffix)`.
 /// `suffix` is everything after the first `-` ("" if none). Returns `None` if the
 /// major/minor components are missing or non-numeric.
-fn parse_version_tag(tag: &str) -> Option<(u32, u32, u32, String)> {
+pub(crate) fn parse_version_tag(tag: &str) -> Option<(u32, u32, u32, String)> {
     let stripped = tag.strip_prefix('v').unwrap_or(tag);
     let (version, suffix) = match stripped.split_once('-') {
         Some((v, s)) => (v, s.to_string()),
@@ -363,6 +363,13 @@ pub fn parse_watch_version_response(payload: &[u8]) -> Option<WatchVersionInfo> 
     let health_insights_version = c.u16_be();
     let javascript_version = c.u16_be();
 
+    // The factory (and recovery) firmware of the Pebble Time 2 reports platform
+    // 0; libpebble3 recognizes it the same way.
+    let hardware_platform = match running_raw.hardware_platform {
+        0 if serial.starts_with("C111") && running_raw.version_tag == "v4.9.100" => 18,
+        platform => platform,
+    };
+
     Some(WatchVersionInfo {
         running: running_raw.parsed()?,
         recovery: recovery_raw.parsed(),
@@ -374,7 +381,7 @@ pub fn parse_watch_version_response(payload: &[u8]) -> Option<WatchVersionInfo> 
         resource_timestamp,
         language,
         language_version,
-        hardware_platform: running_raw.hardware_platform,
+        hardware_platform,
         capabilities,
         is_unfaithful,
         health_insights_version,
@@ -953,22 +960,39 @@ mod tests {
         assert_eq!(info.javascript_version, Some(9));
     }
 
-    #[test]
-    fn parse_watch_version_response_without_optionals() {
+    /// A version response without the optional trailer.
+    fn minimal_version_response(tag: &str, platform: u8, serial: &str) -> Vec<u8> {
         let mut p = vec![WATCH_VERSION_RESPONSE];
-        p.extend(encode_block(100, "v4.0.1", "deadbeef", 0, 12, 1));
+        p.extend(encode_block(100, tag, "deadbeef", 0, platform, 1));
         p.extend(encode_block(50, "v3.0", "cafef00d", 1, 12, 1));
         p.extend_from_slice(&0u32.to_be_bytes());
         p.extend_from_slice(&pad("snowy", 9));
-        p.extend_from_slice(&pad("SERIAL", 12));
+        p.extend_from_slice(&pad(serial, 12));
         p.extend_from_slice(&[0; 6]);
         p.extend_from_slice(&0u32.to_be_bytes());
         p.extend_from_slice(&0u32.to_be_bytes());
         p.extend_from_slice(&pad("en", 6));
         p.extend_from_slice(&0u16.to_be_bytes());
         p.extend_from_slice(&[0; 8]);
-        // no optional trailer
+        p
+    }
 
+    #[test]
+    fn factory_pebble_time_2_is_recognized() {
+        let platform = |tag, platform, serial| {
+            parse_watch_version_response(&minimal_version_response(tag, platform, serial))
+                .expect("parses")
+                .hardware_platform
+        };
+        assert_eq!(platform("v4.9.100", 0, "C11100000001"), 18);
+        assert_eq!(platform("v4.9.101", 0, "C11100000001"), 0);
+        assert_eq!(platform("v4.9.100", 0, "C21200000001"), 0);
+        assert_eq!(platform("v4.9.100", 15, "C11100000001"), 15);
+    }
+
+    #[test]
+    fn parse_watch_version_response_without_optionals() {
+        let p = minimal_version_response("v4.0.1", 12, "SERIAL");
         let info = parse_watch_version_response(&p).expect("parses");
         assert!(info.is_unfaithful); // defaults true when absent
         assert_eq!(info.health_insights_version, None);
