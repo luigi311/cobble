@@ -116,6 +116,23 @@ the page's `pebblejs://close` response back as `webviewclosed`. WebKit and page
 failures remain outside both `cobble` and `cobbled`. For development builds,
 `COBBLE_CONFIG_WEBVIEW_BIN` can override the helper path.
 
+## App store
+
+The GUI's Apps tab browses the public Pebble app store
+(`appstore-api.repebble.com`) with native widgets; no web view or account is
+involved. It lists the store's collections and categories, searches, shows
+screenshots and details, and installs, configures, or removes apps. Once a watch
+has connected, results are limited to apps its platform supports. Nothing is
+requested until the tab is opened.
+
+The GUI downloads the PBW itself and passes its bytes to the daemon's
+`InstallPbw`, the same path used for sideloading a file. Apps that require an
+Android or iOS companion app can be installed, but are marked because Cobble
+cannot provide that companion.
+
+`cargo test -p cobble live_store -- --ignored` checks the client against the
+live service.
+
 ## Rust library structure
 
 ```

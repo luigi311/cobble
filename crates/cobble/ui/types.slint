@@ -57,6 +57,32 @@ export struct InstalledApp {
     configurable: bool,
 }
 
+export struct StoreItem {
+    id: string,
+    uuid: string,
+    title: string,
+    author: string,
+    hearts: int,
+    image: image,
+    installed: bool,
+}
+
+export struct StoreDetail {
+    id: string,
+    uuid: string,
+    title: string,
+    author: string,
+    category: string,
+    hearts: int,
+    version: string,
+    description: string,
+    release-notes: string,
+    permissions: string,
+    companion: string,       // required phone app, or empty
+    supported: bool,         // compatible with the connected watch
+    downloadable: bool,
+}
+
 export struct DeviceConfigEntry {
     group: string,
     label: string,

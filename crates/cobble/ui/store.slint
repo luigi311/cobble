@@ -1,0 +1,301 @@
+// App store pages: browsing/searching the catalogue and one app's details.
+
+import { Palette } from "theme.slint";
+import { StoreItem, StoreDetail } from "types.slint";
+import { ActionButton, ErrorBanner, InfoRow, InstallProgress, LoadingBanner, PageScroll, SegBtn } from "widgets.slint";
+
+export global StoreState {
+    // ── Catalogue ──
+    in property <[StoreItem]> items;
+    in property <[string]> sections;
+    in property <int> section-index;
+    in property <int> kind-index;            // 0 = watchfaces, 1 = apps
+    in-out property <string> search-text;
+    in property <string> active-search;      // non-empty while showing search results
+    in property <string> platform;           // codename the catalogue is filtered for
+    in property <bool> loading: false;
+    in property <bool> has-more: false;
+    in property <string> error;
+
+    // ── Details ──
+    in-out property <bool> detail-open: false;
+    in property <StoreDetail> detail;
+    in property <[image]> screenshots;
+    in property <bool> detail-loading: false;
+    in property <string> detail-error;
+    in property <string> installed-version;  // empty = not installed
+    in property <bool> installed-configurable: false;
+
+    callback opened();
+    callback watch-changed();
+    callback select-kind(int);
+    callback select-section(int);
+    callback search(string);
+    callback load-more();
+    callback retry();
+    callback open-detail(string);
+    callback install();
+}
+
+component Chip inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    callback clicked;
+    accessible-role: tab;
+    accessible-label: root.label;
+    accessible-value: root.active ? "Selected" : "";
+    width: chip-label.preferred-width + 28px; height: 48px;
+    Rectangle {
+        y: 6px; height: 36px; border-radius: 18px;
+        background: root.active ? Palette.accent : Palette.surface;
+        border-width: chip-focus.has-focus ? 2px : 0px; border-color: Palette.text;
+        chip-label := Text {
+            text: root.label; font-size: 13px; font-weight: root.active ? 700 : 400;
+            color: root.active ? white : Palette.muted;
+            horizontal-alignment: center; vertical-alignment: center;
+        }
+    }
+    chip-focus := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space { root.clicked(); accept }
+            else { reject }
+        }
+        TouchArea { clicked => { root.clicked(); } }
+    }
+}
+
+component StoreCard inherits Rectangle {
+    in property <StoreItem> item;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: root.item.title;
+    accessible-description: root.item.author;
+    background: Palette.surface; border-radius: 10px; clip: true;
+    border-width: card-focus.has-focus ? 2px : 0px; border-color: Palette.accent;
+    Image {
+        x: 8px; y: 10px; width: parent.width - 16px; height: parent.height - 72px;
+        source: root.item.image; image-fit: contain;
+    }
+    if root.item.installed: Rectangle {
+        x: parent.width - self.width - 8px; y: 8px;
+        width: 22px; height: 22px; border-radius: 11px; background: Palette.green;
+        Text { text: "✓"; color: white; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+    }
+    Text {
+        x: 10px; y: parent.height - 54px; width: parent.width - 20px;
+        text: root.item.title; overflow: elide;
+        color: Palette.text; font-size: 13px; font-weight: 600;
+    }
+    HorizontalLayout {
+        x: 10px; y: parent.height - 32px; width: parent.width - 20px; height: 20px; spacing: 6px;
+        Text { text: root.item.author; overflow: elide; min-width: 0px; horizontal-stretch: 1; color: Palette.muted; font-size: 11px; vertical-alignment: center; }
+        Text { text: "♥ " + root.item.hearts; color: Palette.muted; font-size: 11px; vertical-alignment: center; }
+    }
+    card-focus := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space { root.clicked(); accept }
+            else { reject }
+        }
+        TouchArea { clicked => { root.clicked(); } }
+    }
+}
+
+export component StoreListPage inherits PageScroll {
+    private property <length> gap: 12px;
+    private property <length> grid-width: root.width - 32px;
+    private property <int> columns: max(2, floor((root.grid-width + root.gap) / (150px + root.gap)));
+    private property <length> card-width: (root.grid-width - (root.columns - 1) * root.gap) / root.columns;
+    private property <length> card-height: 232px;
+    private property <bool> near-end: root.content-y < -1px
+        && -root.content-y + root.height > root.content-height - 400px;
+    content-height: list-page.preferred-height;
+    // Continue the listing while scrolling; the button below covers short pages.
+    changed near-end => {
+        if root.near-end && StoreState.has-more && !StoreState.loading && StoreState.error == "" { StoreState.load-more(); }
+    }
+
+    list-page := VerticalLayout {
+        width: parent.width;
+        padding: 16px; spacing: 12px; alignment: start;
+
+        Rectangle {
+            background: Palette.surface; border-radius: 10px; height: 54px;
+            HorizontalLayout {
+                padding: 3px; spacing: 3px;
+                SegBtn { label: "Watchfaces"; width: (parent.width - 9px) / 2; active: StoreState.kind-index == 0; clicked => { StoreState.select-kind(0); } }
+                SegBtn { label: "Apps"; width: (parent.width - 9px) / 2; active: StoreState.kind-index == 1; clicked => { StoreState.select-kind(1); } }
+            }
+        }
+
+        Rectangle {
+            background: Palette.surface; border-radius: 10px; height: 48px; clip: true;
+            border-width: search-input.has-focus ? 1px : 0px; border-color: Palette.accent;
+            if StoreState.search-text == "": Text {
+                x: 14px; width: parent.width - 28px; height: parent.height;
+                text: StoreState.kind-index == 0 ? "Search watchfaces" : "Search apps";
+                color: Palette.muted; font-size: 14px; vertical-alignment: center;
+            }
+            search-input := TextInput {
+                x: 14px; width: parent.width - 76px; height: parent.height;
+                text <=> StoreState.search-text; single-line: true;
+                color: Palette.text; font-size: 14px; vertical-alignment: center;
+                accessible-label: "Search the app store";
+                accepted => { StoreState.search(self.text); }
+            }
+            if StoreState.search-text != "": SegBtn {
+                x: parent.width - 48px; width: 48px;
+                label: "✕"; accessible-label: "Clear search";
+                clicked => { StoreState.search-text = ""; StoreState.search(""); }
+            }
+        }
+
+        if StoreState.active-search == "" && StoreState.sections.length > 0: Flickable {
+            height: 48px;
+            content-width: max(self.width, chips.preferred-width);
+            chips := HorizontalLayout {
+                alignment: start; spacing: 8px;
+                for section[index] in StoreState.sections: Chip {
+                    label: section; active: index == StoreState.section-index;
+                    clicked => { StoreState.select-section(index); }
+                }
+            }
+        }
+        if StoreState.active-search != "": Text {
+            text: "Results for “" + StoreState.active-search + "”";
+            color: Palette.text; font-size: 14px; font-weight: 600; wrap: word-wrap;
+        }
+        if StoreState.platform == "": Text {
+            text: "Connect a watch to see only compatible apps.";
+            color: Palette.muted; font-size: 12px; wrap: word-wrap;
+        }
+
+        if StoreState.items.length > 0: Rectangle {
+            private property <int> rows: ceil(StoreState.items.length / root.columns);
+            height: self.rows * (root.card-height + root.gap) - root.gap;
+            for item[index] in StoreState.items: StoreCard {
+                x: mod(index, root.columns) * (root.card-width + root.gap);
+                y: floor(index / root.columns) * (root.card-height + root.gap);
+                width: root.card-width; height: root.card-height;
+                item: item;
+                clicked => { StoreState.open-detail(item.id); }
+            }
+        }
+
+        if StoreState.error != "": ErrorBanner { message: StoreState.error; }
+        if StoreState.error != "": ActionButton { label: "Try Again"; clicked => { StoreState.retry(); } }
+        if StoreState.loading: LoadingBanner { message: "Loading…"; }
+        if !StoreState.loading && StoreState.error == "" && StoreState.has-more: ActionButton {
+            label: "Load More"; clicked => { StoreState.load-more(); }
+        }
+        if !StoreState.loading && StoreState.error == "" && !StoreState.has-more && StoreState.items.length == 0: Text {
+            text: "Nothing found."; color: Palette.muted; font-size: 13px; horizontal-alignment: center;
+        }
+    }
+}
+
+export component StoreDetailPage inherits PageScroll {
+    in property <bool> watch-connected;
+    in property <bool> action-busy;
+    in property <int> action-progress;
+    in property <string> action-status;
+    in property <bool> action-error;
+    in property <bool> action-cancellable;
+    callback configure(string, string);
+    callback cancel-configuration();
+    callback uninstall(string);
+
+    private property <StoreDetail> app: StoreState.detail;
+    private property <bool> ready: !StoreState.detail-loading && StoreState.detail-error == "";
+    private property <bool> can-act: root.watch-connected && !root.action-busy;
+    content-height: detail-page.preferred-height;
+
+    detail-page := VerticalLayout {
+        width: parent.width;
+        padding: 20px; spacing: 14px; alignment: start;
+
+        if StoreState.screenshots.length > 0: Flickable {
+            height: 190px;
+            content-width: max(self.width, shots.preferred-width);
+            shots := HorizontalLayout {
+                alignment: center; spacing: 10px;
+                for shot in StoreState.screenshots: Rectangle {
+                    width: shot.width > 0 ? 190px * shot.width / shot.height : 162px;
+                    background: Palette.surface; border-radius: 8px; clip: true;
+                    Image { source: shot; width: parent.width; height: parent.height; image-fit: contain; }
+                }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 4px;
+            Text { text: root.app.title; color: Palette.text; font-size: 20px; font-weight: 700; wrap: word-wrap; }
+            Text { text: "by " + root.app.author; color: Palette.muted; font-size: 13px; wrap: word-wrap; }
+        }
+
+        if StoreState.detail-loading: LoadingBanner { message: "Loading details…"; }
+        if StoreState.detail-error != "": ErrorBanner { message: StoreState.detail-error; }
+        if StoreState.detail-error != "": ActionButton { label: "Try Again"; clicked => { StoreState.open-detail(root.app.id); } }
+
+        if root.ready && !root.app.supported: ErrorBanner { message: "This app does not support your watch."; }
+        if root.ready && !root.app.downloadable: ErrorBanner { message: "The store has no download for this app."; }
+        if root.ready && root.app.companion != "": ErrorBanner {
+            message: "Needs the phone app “" + root.app.companion + "”, which Cobble cannot provide. It may not work after installing.";
+        }
+
+        if root.ready: ActionButton {
+            label: root.action-busy && root.action-progress >= 0 ? "Installing…"
+                : StoreState.installed-version != "" && StoreState.installed-version == root.app.version ? "Reinstall"
+                : root.app.version == "" ? "Install" : "Install v" + root.app.version;
+            enabled: root.can-act && root.app.supported && root.app.downloadable;
+            clicked => { StoreState.install(); }
+        }
+        if root.ready && !root.watch-connected: Text {
+            text: "Connect your watch to install this app.";
+            color: Palette.muted; font-size: 12px; wrap: word-wrap; horizontal-alignment: center;
+        }
+        if root.action-busy && root.action-progress >= 0: InstallProgress {
+            status: root.action-status; progress: root.action-progress;
+        }
+        if root.action-status != "" && !(root.action-busy && root.action-progress >= 0): Text {
+            text: root.action-status;
+            color: root.action-error ? Palette.red : root.action-busy ? Palette.accent : Palette.green;
+            font-size: 13px; wrap: word-wrap; horizontal-alignment: center;
+        }
+        if root.action-cancellable: ActionButton {
+            label: "Cancel Configuration"; danger: true; enabled: root.action-busy;
+            clicked => { root.cancel-configuration(); }
+        }
+        if root.ready && StoreState.installed-version != "": HorizontalLayout {
+            spacing: 8px;
+            if StoreState.installed-configurable: ActionButton {
+                label: "Configure"; enabled: root.can-act;
+                clicked => { root.configure(root.app.uuid, root.app.title); }
+            }
+            ActionButton {
+                label: "Remove"; danger: true; enabled: root.can-act;
+                clicked => { root.uninstall(root.app.uuid); }
+            }
+        }
+
+        if root.ready: Rectangle {
+            background: Palette.surface; border-radius: 10px;
+            VerticalLayout {
+                padding: 16px; spacing: 8px;
+                if StoreState.installed-version != "": InfoRow { label: "Installed"; value: "v" + StoreState.installed-version; }
+                InfoRow { label: "Version"; value: root.app.version; }
+                InfoRow { label: "Category"; value: root.app.category; }
+                InfoRow { label: "Hearts"; value: root.app.hearts; }
+                InfoRow { label: "Uses"; value: root.app.permissions; }
+            }
+        }
+        if root.ready && root.app.description != "": Text {
+            text: root.app.description; color: Palette.text; font-size: 13px; wrap: word-wrap;
+        }
+        if root.ready && root.app.release-notes != "": Text {
+            text: "What's New"; color: Palette.text; font-size: 15px; font-weight: 700;
+        }
+        if root.ready && root.app.release-notes != "": Text {
+            text: root.app.release-notes; color: Palette.muted; font-size: 13px; wrap: word-wrap;
+        }
+    }
+}
