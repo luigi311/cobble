@@ -1,8 +1,10 @@
-//! PutBytes endpoint (0xBEEF) packet encoding for app installation.
+//! PutBytes endpoint (0xBEEF) packet encoding for app and firmware installation.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum PutBytesObjectType {
+    Firmware = 0x01,
+    SystemResource = 0x03,
     AppResource = 0x04,
     AppExecutable = 0x05,
     Worker = 0x07,
@@ -23,6 +25,17 @@ pub fn build_app_init(size: u32, object_type: PutBytesObjectType, app_id: u32) -
     // protocol's default big-endian encoding. `app_id` is already decoded to
     // a number by the time it reaches this builder.
     out.extend_from_slice(&app_id.to_be_bytes());
+    out
+}
+
+/// Init for objects that are not tied to an app bank (firmware, system resources).
+/// Wire: `[0x01][size u32 BE][type][bank]`.
+pub fn build_init(size: u32, object_type: PutBytesObjectType) -> Vec<u8> {
+    let mut out = Vec::with_capacity(7);
+    out.push(0x01);
+    out.extend_from_slice(&size.to_be_bytes());
+    out.push(object_type as u8);
+    out.push(0); // bank; unused for raw flash objects
     out
 }
 
@@ -111,6 +124,15 @@ mod tests {
             build_app_init(1000, PutBytesObjectType::AppExecutable, 0x1234_5678),
             [0x01, 0, 0, 3, 0xe8, 0x85, 0x12, 0x34, 0x56, 0x78]
         );
+    }
+
+    #[test]
+    fn firmware_init_has_bank_and_no_app_cookie_flag() {
+        assert_eq!(
+            build_init(1000, PutBytesObjectType::Firmware),
+            [0x01, 0, 0, 3, 0xe8, 0x01, 0]
+        );
+        assert_eq!(build_init(1, PutBytesObjectType::SystemResource)[5], 0x03);
     }
 
     #[test]

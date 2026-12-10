@@ -14,6 +14,8 @@
 //!     InstallPbw(ay pbw) -> a{sv}  parse and install a PBW byte stream
 //!     ListInstalledApps() -> aa{sv}
 //!     UninstallApp(s uuid)
+//!     InspectFirmware(ay pbz) -> a{sv}  check a PBZ against the watch without installing it
+//!     InstallFirmware(ay pbz) -> a{sv}  flash a PBZ; the watch then reboots into it
 //!     RequestAppConfiguration(s uuid) -> s url
 //!     SubmitAppConfiguration(s uuid, s response)
 //!     UpdateTime()
@@ -55,6 +57,7 @@
 //!     WatchSettingReceived(s key, v value)
 //!     DeviceConfigChanged(t revision, s state)
 //!     InstallPbwProgress(u transferred_bytes, u total_bytes)
+//!     InstallFirmwareProgress(u transferred_bytes, u total_bytes)
 //!     InstalledAppsChanged()
 //!     BatteryChanged(n level)  watch battery percentage (-1 = unknown)
 //!     AppRunStateChanged(s uuid, b running)  app opened/closed on the watch
@@ -82,7 +85,7 @@ use cobble_config::{Config, IntervalsIcuConfig};
 use cobble_contracts::{CONFIG_API_VERSION, DEVICE_CONFIG_API_VERSION, DeviceConfigState};
 use cobble_db::{AppDb, DateRange, PbwAppRecord, WellnessExportStatus};
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot, watch};
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 use zbus::{
     Connection, OwnedVariant as OwnedValue, interface, message::Header,
     object_server::SignalEmitter,
@@ -733,6 +736,28 @@ struct CachedWellnessStatus {
     revision: u64,
     account_id: String,
     status: WellnessExportStatus,
+}
+
+/// Below this the watch could lose power while flashing. PebbleOS only refuses
+/// updates itself once the battery is critical.
+const MIN_FIRMWARE_BATTERY_PERCENT: u8 = 20;
+
+/// An unknown level is allowed: PebbleOS still applies its own limit.
+fn check_firmware_battery(level: Option<u8>) -> Result<(), DaemonError> {
+    match level {
+        Some(level) if level < MIN_FIRMWARE_BATTERY_PERCENT => Err(DaemonError::Failed(format!(
+            "Firmware update needs at least {MIN_FIRMWARE_BATTERY_PERCENT}% watch battery \
+             (currently {level}%)"
+        ))),
+        _ => Ok(()),
+    }
+}
+
+fn firmware_info_map(info: libpebble_ble::FirmwareInfo) -> HashMap<String, OwnedValue> {
+    HashMap::from([
+        ("version".into(), dbus_val(info.version)),
+        ("board".into(), dbus_val(info.board)),
+    ])
 }
 
 struct PbwInstallStateGuard {
@@ -1557,6 +1582,69 @@ impl CobbleDaemon {
             .map_err(|error| DaemonError::Failed(format!("delete cached PBW: {error}")))?;
         self.notify_installed_apps_changed();
         Ok(())
+    }
+
+    /// Check that a PBZ firmware file can be installed on the connected watch.
+    async fn inspect_firmware(
+        &self,
+        pbz: Vec<u8>,
+    ) -> Result<HashMap<String, OwnedValue>, DaemonError> {
+        let pebble = self.require_pebble()?;
+        check_firmware_battery(pebble.battery_level())?;
+        let (info, running_version) = pebble
+            .inspect_firmware(&pbz)
+            .await
+            .map_err(|error| DaemonError::Failed(error.to_string()))?;
+        let mut result = firmware_info_map(info);
+        result.insert("running_version".into(), dbus_val(running_version));
+        Ok(result)
+    }
+
+    /// Install a PBZ firmware file supplied as bytes. Returns once the watch
+    /// has the complete update and has disconnected to reboot into it.
+    async fn install_firmware(
+        &self,
+        pbz: Vec<u8>,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(signal_emitter)] signal_emitter: SignalEmitter<'_>,
+    ) -> Result<HashMap<String, OwnedValue>, DaemonError> {
+        // Fail instead of queueing: a delayed flash would surprise the user.
+        let _operation = self.pbw_operation.try_lock().map_err(|_| {
+            DaemonError::Failed("Firmware cannot be installed during another transfer".into())
+        })?;
+        let pebble = self.require_pebble()?;
+        check_firmware_battery(pebble.battery_level())?;
+        let signal_emitter = match header.sender() {
+            Some(sender) => signal_emitter.set_destination(sender.clone().into()),
+            None => signal_emitter,
+        };
+        let (progress_tx, mut progress_rx) = mpsc::unbounded_channel();
+        let install = pebble.install_firmware_with_progress(&pbz, move |progress| {
+            let _ = progress_tx.send(progress);
+        });
+        // Ends when the finished install drops its sender.
+        let forward_progress = async {
+            while let Some(progress) = progress_rx.recv().await {
+                let _ = Self::install_firmware_progress(
+                    &signal_emitter,
+                    progress.transferred_bytes,
+                    progress.total_bytes,
+                )
+                .await;
+            }
+        };
+        info!("installing firmware ({} byte PBZ)", pbz.len());
+        let (result, ()) = tokio::join!(install, forward_progress);
+        match result {
+            Ok(firmware) => {
+                info!("firmware {} sent; watch is rebooting", firmware.version);
+                Ok(firmware_info_map(firmware))
+            }
+            Err(error) => {
+                warn!("firmware install failed: {error}");
+                Err(DaemonError::Failed(error.to_string()))
+            }
+        }
     }
 
     async fn request_app_configuration(&self, app_uuid: String) -> Result<String, DaemonError> {
@@ -2847,6 +2935,14 @@ impl CobbleDaemon {
     /// Emitted after each PBW payload chunk is acknowledged by the watch.
     #[zbus(signal)]
     pub async fn install_pbw_progress(
+        signal_emitter: &SignalEmitter<'_>,
+        transferred_bytes: u32,
+        total_bytes: u32,
+    ) -> zbus::Result<()>;
+
+    /// Emitted to the installing client after each firmware chunk is acknowledged.
+    #[zbus(signal)]
+    pub async fn install_firmware_progress(
         signal_emitter: &SignalEmitter<'_>,
         transferred_bytes: u32,
         total_bytes: u32,

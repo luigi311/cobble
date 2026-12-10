@@ -677,6 +677,45 @@ fn responsive_pages_and_rotation() {
         "Cancel is reachable in the dialog"
     );
 
+    // Firmware is only installed once the user confirms the described update.
+    let installs = Rc::new(Cell::new(0));
+    let called = installs.clone();
+    w.on_install_firmware(move || called.set(called.get() + 1));
+    resize(&sw, 360, 720, 1.);
+    w.set_firmware_prompt(
+        "This replaces v4.48.0 with v4.48.1 on your obelix_pvt watch. It can take several \
+         minutes; keep the watch nearby and charged. The watch restarts when it is done."
+            .into(),
+    );
+    for (x, expected) in [(100., 0), (260., 1)] {
+        w.set_confirm_action("firmware".into());
+        snapshot(&w, &clock, "360x720-firmware-confirmation");
+        click(&sw, x, 420.);
+        assert!(w.get_confirm_action().is_empty());
+        assert_eq!(installs.get(), expected);
+    }
+
+    // A refusal only offers to close the explanation, wherever it is clicked.
+    w.set_firmware_prompt("Firmware is for board asterix, but this watch is obelix_pvt".into());
+    for x in [100., 260.] {
+        w.set_confirm_action("firmware-error".into());
+        snapshot(&w, &clock, "360x720-firmware-refused");
+        click(&sw, x, 390.);
+        assert!(w.get_confirm_action().is_empty());
+        assert_eq!(installs.get(), 1);
+    }
+
+    w.set_installing_firmware(true);
+    w.set_action_busy(true);
+    w.set_action_progress(40);
+    w.set_action_status("Keep the watch nearby and charged.".into());
+    scroll(&sw, 180., 400., -100_000.);
+    snapshot(&w, &clock, "360x720-firmware-installing");
+    w.set_installing_firmware(false);
+    w.set_action_busy(false);
+    w.set_action_progress(-1);
+    w.set_action_status("".into());
+
     // Rotation must not discard the open form, entered values, or staged watch edits.
     w.set_active_tab(4);
     w.set_settings_page(1);

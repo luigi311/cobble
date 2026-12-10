@@ -27,8 +27,8 @@ use crate::endpoints::ping::{build_pong, parse_ping};
 use crate::endpoints::put_bytes::parse_response as parse_put_bytes_response;
 use crate::endpoints::screenshot::{ScreenshotResponseCode, parse_screenshot_header};
 use crate::endpoints::system::{
-    WATCH_VERSION_RESPONSE, parse_factory_data_response, parse_watch_color,
-    parse_watch_version_response, system_message_type,
+    WATCH_VERSION_RESPONSE, parse_factory_data_response, parse_firmware_update_start_response,
+    parse_watch_color, parse_watch_version_response, system_message_type,
 };
 use crate::endpoints::{Endpoint, pebble_pack, pebble_unpack};
 
@@ -100,6 +100,11 @@ pub(crate) fn on_pebble_message(message: Vec<u8>, inner: &Arc<Mutex<PebbleInner>
                 {
                     let _ = waiter.send(response);
                 }
+            }
+            if let Some(status) = parse_firmware_update_start_response(payload)
+                && let Some(waiter) = inner.lock().unwrap().firmware_start_pending.take()
+            {
+                let _ = waiter.send(status);
             }
             debug!("system message type={:?}", system_message_type(payload));
         }

@@ -407,6 +407,8 @@ Object path: `/org/cobble/Daemon` — session bus.
 | Method | `InstallPbw` | `(ay) → a{sv}` | PBW bytes → installed uuid/name/version/watchface/configurable/platform metadata |
 | Method | `ListInstalledApps` | `() → aa{sv}` | retained PBW metadata and install state (`installing`, `installed`, or `failed`) |
 | Method | `UninstallApp` | `(s)` | remove app metadata from the connected watch and delete its retained PBW |
+| Method | `InspectFirmware` | `(ay) → a{sv}` | check PBZ firmware bytes against the connected watch without installing; returns `version`, `board`, `running_version` |
+| Method | `InstallFirmware` | `(ay) → a{sv}` | install normal PBZ firmware; returns once the watch disconnects, normally to reboot into it, so check `GetWatchVersion` after it reconnects. Refuses the wrong board or slot, corrupt files, downgrades and release-over-development installs (except from recovery), and watch batteries below 20% |
 | Method | `RequestAppConfiguration` | `(s) → s` | start the app's PKJS session and obtain its configuration URL |
 | Method | `SubmitAppConfiguration` | `(ss)` | deliver the configuration page response to that PKJS session |
 | Method | `UpdateTime` | `()` | sync watch clock to system time |
@@ -445,6 +447,7 @@ Object path: `/org/cobble/Daemon` — session bus.
 | Signal | `NackReceived` | `(u)` | txn |
 | Signal | `ConnectionChanged` | `(b)` | connected |
 | Signal | `InstallPbwProgress` | `(u, u)` | payload bytes acknowledged by the watch, total payload bytes; unicast to the client performing the install |
+| Signal | `InstallFirmwareProgress` | `(u, u)` | firmware and resource bytes acknowledged by the watch, total bytes; unicast to the client performing the install |
 | Signal | `InstalledAppsChanged` | `()` | retained PBW registry changed |
 | Signal | `HealthDataReceived` | `(u, ay, u, u, u, y, q, ay)` | tag, app\_uuid, session\_timestamp, items\_left, crc, item\_type, item\_size, data |
 | Signal | `HealthProfileReceived` | `(a{sv})` | watch health profile, emitted on connect and on change |
@@ -539,6 +542,7 @@ unchanged Cobble payload, but it is not a remote conflict-resolution system.
   - [x] Push now-playing / playback state / volume to the watch
   - [x] Parse inbound control actions (play/pause/next/volume)
 - [x] PBW lifecycle (install/list/uninstall, failure recovery, background AppFetch, and caller-scoped acknowledged-byte progress)
+- [x] Firmware installation from a local PBZ file (single- and dual-slot watches)
 
 ### cobbled (Daemon)
 - [x] Pings

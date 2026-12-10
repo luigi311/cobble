@@ -225,6 +225,10 @@ export component AppWindow inherits Window {
     callback reset-into-recovery();
     callback create-core-dump();
     callback install-pbw();
+    callback choose-firmware();
+    callback install-firmware();
+    in-out property <string> firmware-prompt: "";
+    in-out property <bool> installing-firmware: false;   // action-progress belongs to firmware, not an app
     callback configure-app(string, string);
     callback cancel-app-configuration();
     callback uninstall-app(string);
@@ -506,7 +510,7 @@ export component AppWindow inherits Window {
                     }
                     SettingsRow {
                         label: "Device Actions";
-                        sublabel: "Reboot, recovery, core dump, forget, factory reset";
+                        sublabel: "Install apps and firmware, reboot, recovery, core dump, forget, factory reset";
                         clicked => { root.action-status = ""; root.action-error = false; root.confirm-action = ""; root.settings-page = 2; }
                     }
                 }
@@ -1077,12 +1081,12 @@ export component AppWindow inherits Window {
                     }
 
                     ActionButton {
-                        label: root.action-progress >= 0 ? "Installing…" : "Install PBW";
+                        label: root.action-progress >= 0 && !root.installing-firmware ? "Installing…" : "Install PBW";
                         enabled: root.watch-connected && !root.action-busy && root.confirm-action == "";
                         clicked => { root.install-pbw(); }
                     }
 
-                    if root.action-busy && root.action-progress >= 0: InstallProgress {
+                    if root.action-busy && root.action-progress >= 0 && !root.installing-firmware: InstallProgress {
                         status: root.action-status; progress: root.action-progress;
                     }
 
@@ -1150,6 +1154,14 @@ export component AppWindow inherits Window {
                         }
                     }
 
+                    ActionButton {
+                        label: root.installing-firmware ? "Installing…" : "Install Firmware";
+                        enabled: root.watch-connected && !root.action-busy && root.confirm-action == "";
+                        clicked => { root.choose-firmware(); }
+                    }
+                    if root.installing-firmware: InstallProgress {
+                        status: root.action-status; progress: root.action-progress;
+                    }
                     ActionButton {
                         label: "Reboot Watch"; enabled: root.watch-connected && !root.action-busy && root.confirm-action == "";
                         clicked => { root.reboot-watch(); }
@@ -1222,21 +1234,28 @@ export component AppWindow inherits Window {
                 confirmation-content := VerticalLayout { width: parent.width; padding: 16px; spacing: 10px;
                     Text {
                         text: root.confirm-action == "factory" ? "Factory reset the watch?"
+                            : root.confirm-action == "firmware" ? "Install this firmware?"
+                            : root.confirm-action == "firmware-error" ? "Firmware update not completed"
                             : root.confirm-action == "forget" ? "Forget this watch?" : "Reboot into Recovery?";
                         color: Palette.text; font-size: 16px; font-weight: 700; horizontal-alignment: center;
                     }
                     Text {
                         text: root.confirm-action == "factory" ? "This erases all watch data and removes its pairing. This cannot be undone."
+                            : root.confirm-action == "firmware" || root.confirm-action == "firmware-error" ? root.firmware-prompt
                             : root.confirm-action == "forget" ? "This removes the Bluetooth bond. The watch must pair again before reconnecting."
                             : "The watch will restart in recovery firmware and temporarily disconnect.";
                         color: Palette.muted; font-size: 13px; wrap: word-wrap; horizontal-alignment: center;
                     }
                     HorizontalLayout { spacing: 8px;
-                        ActionButton { label: "Cancel"; enabled: !root.action-busy; clicked => { root.confirm-action = ""; } }
                         ActionButton {
+                            label: root.confirm-action == "firmware-error" ? "OK" : "Cancel"; enabled: !root.action-busy;
+                            clicked => { root.confirm-action = ""; }
+                        }
+                        if root.confirm-action != "firmware-error": ActionButton {
                             label: "Confirm"; danger: true; enabled: !root.action-busy;
                             clicked => {
                                 if (root.confirm-action == "factory") { root.factory-reset(); }
+                                else if (root.confirm-action == "firmware") { root.install-firmware(); }
                                 else if (root.confirm-action == "forget") { root.forget-watch(); }
                                 else { root.reset-into-recovery(); }
                                 root.confirm-action = "";

@@ -600,6 +600,8 @@ pub trait CobbleDaemon {
     async fn install_pbw(&self, pbw: Vec<u8>) -> Result<VarDict>;
     async fn list_installed_apps(&self) -> Result<Vec<VarDict>>;
     async fn uninstall_app(&self, app_uuid: &str) -> Result<()>;
+    async fn inspect_firmware(&self, pbz: Vec<u8>) -> Result<VarDict>;
+    async fn install_firmware(&self, pbz: Vec<u8>) -> Result<VarDict>;
     async fn request_app_configuration(&self, app_uuid: &str) -> Result<String>;
     async fn submit_app_configuration(&self, app_uuid: &str, response: &str) -> Result<()>;
     async fn update_time(&self) -> Result<()>;
@@ -623,6 +625,9 @@ pub trait CobbleDaemon {
 
     #[zbus(signal)]
     fn install_pbw_progress(&self, transferred_bytes: u32, total_bytes: u32) -> Result<()>;
+
+    #[zbus(signal)]
+    fn install_firmware_progress(&self, transferred_bytes: u32, total_bytes: u32) -> Result<()>;
 
     #[zbus(signal)]
     fn installed_apps_changed(&self) -> Result<()>;
@@ -888,6 +893,42 @@ impl CobbleClient {
             Error::Failure(format!("read PBW file {}: {error}", path.display()))
         })?;
         self.install_pbw_bytes(pbw).await
+    }
+
+    /// Check PBZ firmware bytes against the connected watch without installing
+    /// them. Returns `version`, `board`, and `running_version`.
+    pub async fn inspect_firmware_bytes(&self, pbz: Vec<u8>) -> Result<VarDict> {
+        self.proxy().await?.inspect_firmware(pbz).await
+    }
+
+    /// Install PBZ firmware bytes and report payload bytes acknowledged by the
+    /// watch. Returns once the watch disconnects to reboot into the new firmware.
+    pub async fn install_firmware_bytes_with_progress<F>(
+        &self,
+        pbz: Vec<u8>,
+        mut on_progress: F,
+    ) -> Result<VarDict>
+    where
+        F: FnMut(u32, u32),
+    {
+        use futures_util::StreamExt;
+
+        let proxy = self.proxy().await?;
+        let mut progress = proxy.receive_install_firmware_progress().await?;
+        let mut install = Box::pin(proxy.install_firmware(pbz));
+        loop {
+            tokio::select! {
+                result = &mut install => return result,
+                signal = progress.next() => {
+                    let Some(signal) = signal else {
+                        return install.await;
+                    };
+                    if let Ok(args) = signal.args() {
+                        on_progress(args.transferred_bytes, args.total_bytes);
+                    }
+                }
+            }
+        }
     }
 
     /// List PBWs retained by the daemon, including incomplete installs that can

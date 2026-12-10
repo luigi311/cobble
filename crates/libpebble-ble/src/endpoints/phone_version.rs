@@ -72,6 +72,7 @@ pub fn build_phone_version_response() -> Vec<u8> {
         | protocol_caps::HEALTH_INSIGHTS
         | protocol_caps::NOTIFICATION_FILTERING
         | protocol_caps::WEATHER
+        | protocol_caps::SMOOTH_FW_INSTALL_PROGRESS
         | protocol_caps::BLOB_DB_VERSION
         | protocol_caps::SETTINGS_SYNC;
 
