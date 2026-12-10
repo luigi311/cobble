@@ -41,7 +41,8 @@ struct StoreView {
     catalogue: RefCell<Catalogue>,
 }
 
-/// Register the Apps tab's callbacks. Nothing is fetched until it is opened.
+/// Register the Apps tab's callbacks. Nothing is fetched until the
+/// store is browsed.
 pub fn connect(window: &AppWindow, rt: &tokio::runtime::Handle) -> anyhow::Result<()> {
     let view = Rc::new(StoreView {
         window: window.as_weak(),
@@ -68,7 +69,6 @@ pub fn connect(window: &AppWindow, rt: &tokio::runtime::Handle) -> anyhow::Resul
         let view = view.clone();
         move || handler(&view)
     };
-    state.on_opened(on(|view| view.open()));
     state.on_watch_changed(on(|view| {
         if view.catalogue.borrow().opened {
             view.open();
@@ -85,15 +85,20 @@ pub fn connect(window: &AppWindow, rt: &tokio::runtime::Handle) -> anyhow::Resul
             } else {
                 Kind::Watchapp
             };
-            {
+            let restart = {
                 let mut catalogue = view.catalogue.borrow_mut();
-                if catalogue.kind == kind {
-                    return;
+                let changed = catalogue.kind != kind;
+                if changed {
+                    catalogue.kind = kind;
+                    catalogue.section = 0;
                 }
-                catalogue.kind = kind;
-                catalogue.section = 0;
+                changed && catalogue.opened
+            };
+            if restart {
+                view.restart();
+            } else {
+                view.open();
             }
-            view.restart();
         }
     });
     state.on_select_section({

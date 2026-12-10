@@ -1659,7 +1659,7 @@ fn refresh_installed_apps(weak: slint::Weak<AppWindow>, rt: &tokio::runtime::Han
 }
 
 fn apply_installed_apps(window: &AppWindow, apps: Vec<cobble_client::InstalledApp>) {
-    let apps: Vec<InstalledApp> = apps
+    let mut apps: Vec<InstalledApp> = apps
         .into_iter()
         .map(|app| InstalledApp {
             uuid: app.uuid.into(),
@@ -1671,6 +1671,8 @@ fn apply_installed_apps(window: &AppWindow, apps: Vec<cobble_client::InstalledAp
             configurable: app.configurable,
         })
         .collect();
+    // Grouped by kind, keeping the daemon's most recent first order within each.
+    apps.sort_by_key(|app| !app.watchface);
     window.set_installed_apps(ModelRc::new(VecModel::from(apps)));
     store_view::sync_installed(window);
 }

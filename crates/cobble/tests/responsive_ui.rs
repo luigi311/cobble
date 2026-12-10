@@ -146,15 +146,15 @@ fn fill(w: &AppWindow) {
         name: "Pebble Time 2 D5DC".into(),
         address: "E6:94:0A:D4:D5:DC".into(),
     }]));
-    w.set_installed_apps(m((0..3)
+    w.set_installed_apps(m((0..5)
         .map(|index| InstalledApp {
             uuid: format!("fixture-{index}").into(),
             name: "Weather Station Deluxe Edition".into(),
             version: "2.14".into(),
             platform: "emery".into(),
-            state: "installed".into(),
-            watchface: true,
-            configurable: true,
+            state: if index == 4 { "failed" } else { "installed" }.into(),
+            watchface: index < 2,
+            configurable: index != 3,
         })
         .collect()));
     fill_store(w);
@@ -385,7 +385,6 @@ fn store_browsing_and_install() {
         let log = log.clone();
         move || log.borrow_mut().push(event.into())
     };
-    store.on_opened(record("opened"));
     store.on_load_more(record("more"));
     store.on_install(record("install"));
     store.on_select_kind({
@@ -413,9 +412,39 @@ fn store_browsing_and_install() {
     click(&sw, 270., 688.);
     assert_eq!(w.get_active_tab(), 3);
     snapshot(&w, &clock, "navigation");
-    click(&sw, 260., 98.); // "Apps"
+    assert!(!store.get_browsing(), "the tab opens on the installed apps");
+    assert!(take().is_empty(), "the store is not contacted yet");
+    w.on_configure_app({
+        let log = log.clone();
+        move |uuid, _| log.borrow_mut().push(format!("configure {uuid}"))
+    });
+    w.on_uninstall_app({
+        let log = log.clone();
+        move |uuid| log.borrow_mut().push(format!("remove {uuid}"))
+    });
+    for connected in [false, true] {
+        w.set_watch_connected(connected);
+        snapshot(&w, &clock, "navigation");
+        // Offline, a hint pushes the rows down; taps land on disabled buttons.
+        let offset = if connected { 0. } else { 28. };
+        click(&sw, 95., 238. + offset);
+        click(&sw, 265., 238. + offset);
+        let expected: &[&str] = if connected {
+            &["configure fixture-0", "remove fixture-0"]
+        } else {
+            &[]
+        };
+        assert_eq!(take(), expected);
+    }
+    w.set_action_status("App removed.".into());
+    click(&sw, 180., 98.); // "Watchfaces"
+    assert!(store.get_browsing());
+    assert_eq!(take(), ["kind 0"]);
+    snapshot(&w, &clock, "navigation");
+    click(&sw, 300., 98.); // "Apps"
+    snapshot(&w, &clock, "navigation");
     click(&sw, 60., 222.); // first section
-    assert_eq!(take(), ["opened", "kind 1", "section 0"]);
+    assert_eq!(take(), ["kind 1", "section 0"]);
 
     click(&sw, 60., 160.);
     for text in ["h", "i", "\n"] {
@@ -464,6 +493,20 @@ fn store_browsing_and_install() {
     store.set_has_more(false);
     store.set_error("The app store could not be reached. Check your internet connection.".into());
     snapshot(&w, &clock, "360x720-store-error");
+
+    click(&sw, 60., 98.); // "Installed"
+    assert!(!store.get_browsing());
+    w.set_installed_apps(m(vec![]));
+    snapshot(&w, &clock, "360x720-installed-empty");
+    click(&sw, 30., 688.);
+    assert_eq!(w.get_action_status(), "", "leaving drops a finished result");
+
+    w.on_install_pbw(record("file"));
+    w.set_active_tab(4);
+    w.set_settings_page(2);
+    snapshot(&w, &clock, "navigation");
+    click(&sw, 180., 102.);
+    assert_eq!(take(), ["file"], "files are installed from Device Actions");
 }
 
 /// Exercise responsive rendering, navigation, scrolling, and state preservation across scales.
@@ -496,6 +539,7 @@ fn responsive_pages_and_rotation() {
         ("steps", 0, 0),
         ("sleep", 1, 0),
         ("heart", 2, 0),
+        ("installed", 3, 0),
         ("store", 3, 0),
         ("store-detail", 3, 0),
         ("settings", 4, 0),
@@ -536,6 +580,7 @@ fn responsive_pages_and_rotation() {
             snapshot(&w, &clock, "reset");
             w.set_settings_page(page);
             let store = w.global::<StoreState>();
+            store.set_browsing(name != "installed");
             store.set_detail_open(name == "store-detail");
             w.set_active_tab(tab);
             let prefix = format!("{width}x{height}-{name}");
@@ -571,6 +616,7 @@ fn responsive_pages_and_rotation() {
                 && [
                     "steps",
                     "heart",
+                    "installed",
                     "store",
                     "store-detail",
                     "daemon",
@@ -578,6 +624,8 @@ fn responsive_pages_and_rotation() {
                     "actions",
                 ]
                 .contains(&name)
+                // The device actions fit without scrolling in taller windows.
+                && (name != "actions" || height < 600)
             {
                 assert!(
                     top.as_bytes() != bottom.as_bytes(),
