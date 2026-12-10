@@ -1,10 +1,12 @@
-// App store pages: browsing/searching the catalogue and one app's details.
+// Apps tab pages: what is installed, browsing/searching the store, and one app's details.
 
 import { Palette } from "theme.slint";
-import { StoreItem, StoreDetail } from "types.slint";
+import { InstalledApp, StoreItem, StoreDetail } from "types.slint";
 import { ActionButton, ErrorBanner, InfoRow, InstallProgress, LoadingBanner, PageScroll, SegBtn } from "widgets.slint";
 
 export global StoreState {
+    in-out property <bool> browsing: false;  // false = installed apps, true = catalogue
+
     // ── Catalogue ──
     in property <[StoreItem]> items;
     in property <[string]> sections;
@@ -26,15 +28,59 @@ export global StoreState {
     in property <string> installed-version;  // empty = not installed
     in property <bool> installed-configurable: false;
 
-    callback opened();
     callback watch-changed();
-    callback select-kind(int);
+    callback select-kind(int);               // also loads the catalogue on first use
     callback select-section(int);
     callback search(string);
     callback load-more();
     callback retry();
     callback open-detail(string);
     callback install();
+}
+
+// Switches the Apps tab between its views; shown at the top of each of them.
+component AppsTabs inherits Rectangle {
+    private property <length> segment-width: (root.width - 12px) / 3;
+    background: Palette.surface; border-radius: 10px; height: 54px;
+    HorizontalLayout {
+        padding: 3px; spacing: 3px;
+        SegBtn {
+            label: "Installed"; width: root.segment-width; active: !StoreState.browsing;
+            clicked => { StoreState.browsing = false; }
+        }
+        for label[kind] in ["Watchfaces", "Apps"]: SegBtn {
+            label: label; width: root.segment-width;
+            active: StoreState.browsing && StoreState.kind-index == kind;
+            clicked => { StoreState.browsing = true; StoreState.select-kind(kind); }
+        }
+    }
+}
+
+component RowButton inherits Rectangle {
+    in property <string> label;
+    in property <string> app-name;
+    in property <bool> danger;
+    in property <bool> enabled;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: root.label + " " + root.app-name;
+    accessible-enabled: root.enabled;
+    horizontal-stretch: 1; height: 48px; border-radius: 7px; background: Palette.bg;
+    border-width: row-button-focus.has-focus ? 2px : 0px; border-color: Palette.accent;
+    opacity: root.enabled ? 1.0 : 0.4;
+    Text {
+        text: root.label; color: root.danger ? Palette.red : Palette.accent;
+        font-size: 12px; font-weight: 600;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    row-button-focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space { root.clicked(); accept }
+            else { reject }
+        }
+        TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+    }
 }
 
 component Chip inherits Rectangle {
@@ -100,6 +146,84 @@ component StoreCard inherits Rectangle {
     }
 }
 
+export component InstalledPage inherits PageScroll {
+    in property <[InstalledApp]> apps;       // watchfaces first, then apps
+    in property <bool> watch-connected;
+    in property <bool> action-busy;
+    in property <int> action-progress;
+    in property <string> action-status;
+    in property <bool> action-error;
+    in property <bool> action-cancellable;
+    callback configure(string, string);
+    callback cancel-configuration();
+    callback uninstall(string);
+
+    private property <bool> can-act: root.watch-connected && !root.action-busy;
+    content-height: installed-page.preferred-height;
+
+    installed-page := VerticalLayout {
+        width: parent.width;
+        padding: 16px; spacing: 12px; alignment: start;
+
+        AppsTabs { }
+        if !root.watch-connected: Text {
+            text: "Connect your watch to configure or remove apps.";
+            color: Palette.muted; font-size: 12px; wrap: word-wrap; horizontal-alignment: center;
+        }
+        if root.action-busy && root.action-progress >= 0: InstallProgress {
+            status: root.action-status; progress: root.action-progress;
+        }
+        if root.action-status != "" && !(root.action-busy && root.action-progress >= 0): Text {
+            text: root.action-status;
+            color: root.action-error ? Palette.red : root.action-busy ? Palette.accent : Palette.green;
+            font-size: 13px; wrap: word-wrap; horizontal-alignment: center;
+        }
+        if root.action-cancellable: ActionButton {
+            label: "Cancel Configuration"; danger: true; enabled: root.action-busy;
+            clicked => { root.cancel-configuration(); }
+        }
+        if root.apps.length == 0: Text {
+            text: "Nothing installed through Cobble yet. Browse Watchfaces or Apps to find something new.";
+            color: Palette.muted; font-size: 13px; wrap: word-wrap; horizontal-alignment: center;
+        }
+        for app[index] in root.apps: VerticalLayout {
+            spacing: 12px;
+            if index == 0 || root.apps[index - 1].watchface != app.watchface: Text {
+                text: app.watchface ? "Watchfaces" : "Apps";
+                color: Palette.text; font-size: 15px; font-weight: 700;
+            }
+            Rectangle {
+                background: Palette.surface; border-radius: 10px;
+                VerticalLayout {
+                    padding: 12px; spacing: 8px;
+                    VerticalLayout {
+                        spacing: 2px;
+                        Text { text: app.name; color: Palette.text; font-size: 14px; font-weight: 600; wrap: word-wrap; }
+                        Text {
+                            text: "v" + app.version + " · " + app.platform
+                                + (app.state == "installed" ? "" : " · " + app.state);
+                            color: app.state == "failed" ? Palette.red
+                                : app.state == "installing" ? Palette.orange : Palette.muted;
+                            font-size: 12px; wrap: word-wrap;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        if app.configurable && app.state == "installed": RowButton {
+                            label: "Configure"; app-name: app.name; enabled: root.can-act;
+                            clicked => { root.configure(app.uuid, app.name); }
+                        }
+                        RowButton {
+                            label: "Remove"; app-name: app.name; danger: true; enabled: root.can-act;
+                            clicked => { root.uninstall(app.uuid); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 export component StoreListPage inherits PageScroll {
     private property <length> gap: 12px;
     private property <length> grid-width: root.width - 32px;
@@ -118,14 +242,7 @@ export component StoreListPage inherits PageScroll {
         width: parent.width;
         padding: 16px; spacing: 12px; alignment: start;
 
-        Rectangle {
-            background: Palette.surface; border-radius: 10px; height: 54px;
-            HorizontalLayout {
-                padding: 3px; spacing: 3px;
-                SegBtn { label: "Watchfaces"; width: (parent.width - 9px) / 2; active: StoreState.kind-index == 0; clicked => { StoreState.select-kind(0); } }
-                SegBtn { label: "Apps"; width: (parent.width - 9px) / 2; active: StoreState.kind-index == 1; clicked => { StoreState.select-kind(1); } }
-            }
-        }
+        AppsTabs { }
 
         Rectangle {
             background: Palette.surface; border-radius: 10px; height: 48px; clip: true;
