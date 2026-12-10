@@ -1,3 +1,17 @@
+cobbled (0.10.0-1) unstable; urgency=medium
+
+  * Add an Apps tab to browse, search, and install watchfaces and apps from
+    the Pebble app store, and to configure or remove installed ones.
+  * Install watch firmware from a local PBZ file through the GUI, D-Bus, and
+    the Rust and Python clients, with board, slot, version, size, and CRC
+    checks, downgrade protection, and install progress.
+  * Sync the watch time when the system timezone changes.
+  * Adapt the GUI to mobile and near-square displays, keep settings accessible
+    during device actions, and move device info into settings.
+  * Declare the ca-certificates runtime dependency for the GUI.
+
+ -- Luis Garcia <git@luigi311.com>  Thu, 10 Dec 2026 03:07:16 +0000
+
 cobbled (0.9.1-1) unstable; urgency=medium
 
   * Prevent concurrent cobbled instances across D-Bus sessions, detect older
