@@ -695,6 +695,16 @@ fn responsive_pages_and_rotation() {
         assert_eq!(installs.get(), expected);
     }
 
+    // A refusal only offers to close the explanation, wherever it is clicked.
+    w.set_firmware_prompt("Firmware is for board asterix, but this watch is obelix_pvt".into());
+    for x in [100., 260.] {
+        w.set_confirm_action("firmware-error".into());
+        snapshot(&w, &clock, "360x720-firmware-refused");
+        click(&sw, x, 390.);
+        assert!(w.get_confirm_action().is_empty());
+        assert_eq!(installs.get(), 1);
+    }
+
     w.set_installing_firmware(true);
     w.set_action_busy(true);
     w.set_action_progress(40);

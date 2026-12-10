@@ -1082,12 +1082,7 @@ fn main() -> anyhow::Result<()> {
                                 w.set_firmware_prompt(prompt.into());
                                 w.set_confirm_action("firmware".into());
                             }
-                            Some(Err(error)) => {
-                                w.set_action_error(true);
-                                w.set_action_status(
-                                    action_error_message(&error.to_string()).into(),
-                                );
-                            }
+                            Some(Err(error)) => show_firmware_error(&w, &error),
                             None => {}
                         }
                     })
@@ -1121,9 +1116,20 @@ fn main() -> anyhow::Result<()> {
                             .map(|_| ())
                     }
                     .await;
+                    if let Err(error) = result {
+                        weak.upgrade_in_event_loop(move |w| {
+                            w.set_action_busy(false);
+                            w.set_installing_firmware(false);
+                            w.set_action_progress(-1);
+                            w.set_action_status("".into());
+                            show_firmware_error(&w, &error);
+                        })
+                        .ok();
+                        return;
+                    }
                     finish_install(
                         weak,
-                        result,
+                        Ok(()),
                         "Firmware sent. Check the watch's version once it reconnects. If it has not changed, restart the watch before trying again.".into(),
                     );
                 });
@@ -1542,6 +1548,12 @@ fn finish_install(
         });
     })
     .ok();
+}
+
+/// Explain in a dialog why firmware was refused or not installed.
+fn show_firmware_error(w: &AppWindow, error: &cobble_client::Error) {
+    w.set_firmware_prompt(action_error_message(&error.to_string()).into());
+    w.set_confirm_action("firmware-error".into());
 }
 
 fn action_error_message(error: &str) -> String {
