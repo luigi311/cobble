@@ -1637,10 +1637,7 @@ impl CobbleDaemon {
         let (result, ()) = tokio::join!(install, forward_progress);
         match result {
             Ok(firmware) => {
-                info!(
-                    "firmware {} installed; watch is rebooting",
-                    firmware.version
-                );
+                info!("firmware {} sent; watch is rebooting", firmware.version);
                 Ok(firmware_info_map(firmware))
             }
             Err(error) => {

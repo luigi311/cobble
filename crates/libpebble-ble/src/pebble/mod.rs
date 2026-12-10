@@ -833,6 +833,7 @@ impl Pebble {
             return Err(PebbleError::NotConnected);
         }
         let _operation = self.install_operation.lock().await;
+        self.ensure_not_rebooting()?;
         let watch = self.get_watch_version().await?;
         let bundle = PbwBundle::parse(pbw, watch.watch_type())?;
         let mut progress = initial_install_progress(&bundle)?;
@@ -942,6 +943,10 @@ impl Pebble {
                 ));
             }
         };
+        if let Err(error) = self.ensure_not_rebooting() {
+            self.send_pebble(Endpoint::AppFetch, &build_app_fetch_busy())?;
+            return Err(error);
+        }
         let watch = match self.get_watch_version().await {
             Ok(watch) => watch,
             Err(error) => {
@@ -1151,10 +1156,10 @@ impl Pebble {
             }
         };
         if !response.acknowledged {
-            return Err(PebbleError::Other(format!(
-                "watch NACKed PutBytes {phase} (cookie {})",
-                response.cookie
-            )));
+            return Err(PebbleError::PutBytesNack {
+                phase,
+                cookie: response.cookie,
+            });
         }
         if let Some(expected) = expected_cookie
             && response.cookie != expected

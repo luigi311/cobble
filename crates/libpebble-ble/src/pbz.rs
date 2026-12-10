@@ -12,6 +12,11 @@ use crate::{
 const KIND: &str = "PBZ";
 const MAX_PBZ_SIZE: usize = 32 * 1024 * 1024;
 
+/// Start of the PBLBOOT header on dual-slot images (PebbleOS's `pblboot.py`).
+const PBLBOOT_MAGIC: u32 = 0x96f3_b83d;
+/// Boot priority band of development builds; the low 32 bits are the build time.
+const DEV_PRIORITY: u64 = 0x80 << 56;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FirmwareInfo {
     /// Version tag, e.g. "v4.48.1".
@@ -118,12 +123,21 @@ impl PbzBundle {
                 running.string_version
             ));
         }
-        // The dual-slot bootloader starts the slot with the highest priority,
-        // and ranks every development build above every release.
+        // The watch only applies an update once it holds both parts.
+        let Some(resources) = manifest.resources else {
+            return refuse("Firmware file does not contain system resources".into());
+        };
+        let image = verified_blob(bytes, &prefix, &firmware.blob)?;
+
+        // The dual-slot bootloader starts the slot with the highest priority.
+        // Development builds rank above every release, by build time. The watch
+        // only reports the commit time of the running one, which is the earliest
+        // it can have been built, so a build from between the two is let through.
         if !running.is_recovery
             && running.is_dual_slot
             && !is_release(&running.string_version)
-            && is_release(&version)
+            && boot_priority(&image)
+                .is_none_or(|priority| priority < DEV_PRIORITY | u64::from(running.timestamp))
         {
             return refuse(format!(
                 "Firmware {version} would not start, because the watch prefers its running \
@@ -131,18 +145,13 @@ impl PbzBundle {
                 running.string_version
             ));
         }
-
-        // The watch only applies an update once it holds both parts.
-        let Some(resources) = manifest.resources else {
-            return refuse("Firmware file does not contain system resources".into());
-        };
         Ok(Self {
             info: FirmwareInfo {
                 version,
                 board: firmware.hwrev,
                 slot: firmware.slot,
             },
-            firmware: verified_blob(bytes, &prefix, &firmware.blob)?,
+            firmware: image,
             resources: verified_blob(bytes, &prefix, &resources)?,
         })
     }
@@ -168,6 +177,14 @@ fn is_release(tag: &str) -> bool {
                 })
             })
         })
+}
+
+/// Priority the dual-slot bootloader gives `image`, from its PBLBOOT header:
+/// `[magic u32 LE][header length u32 LE][priority u64 LE]…`.
+fn boot_priority(image: &[u8]) -> Option<u64> {
+    let magic = u32::from_le_bytes(image.get(..4)?.try_into().ok()?);
+    let priority = u64::from_le_bytes(image.get(8..16)?.try_into().ok()?);
+    (magic == PBLBOOT_MAGIC).then_some(priority)
 }
 
 fn describe_slot(slot: Option<u8>) -> String {
@@ -304,6 +321,16 @@ pub(crate) mod tests {
         pbz(&[("", firmware, manifest)])
     }
 
+    /// A slot 1 bundle whose image carries a PBLBOOT header.
+    fn with_priority(tag: &str, priority: u64) -> Vec<u8> {
+        let (mut firmware, mut manifest) = part(Some(1));
+        firmware[..4].copy_from_slice(&PBLBOOT_MAGIC.to_le_bytes());
+        firmware[8..16].copy_from_slice(&priority.to_le_bytes());
+        manifest["firmware"]["crc"] = calculate_crc32(&firmware).into();
+        manifest["firmware"]["versionTag"] = tag.into();
+        pbz(&[("", firmware, manifest)])
+    }
+
     fn error(bytes: &[u8], watch: &WatchVersionInfo) -> String {
         PbzBundle::parse(bytes, watch).unwrap_err().to_string()
     }
@@ -385,16 +412,23 @@ pub(crate) mod tests {
 
     #[test]
     fn release_is_refused_over_a_dual_slot_development_build() {
-        let release = edited(|_| {});
-        let beta = edited(|m| m["firmware"]["versionTag"] = "v4.49.0-beta2".into());
-        let development = edited(|m| m["firmware"]["versionTag"] = "v4.48.1-3-gabc1234".into());
+        let release = with_priority("v4.48.1", 0x0104_3001 << 32 | 1);
+        let beta = with_priority("v4.49.0-beta2", 0x0104_3100 << 32 | 1);
+        let development = with_priority("v4.48.1-3-gabc1234", DEV_PRIORITY | 100);
         let mut info = watch(OBELIX_PVT, Some(0));
         info.running.string_version = "v4.48.0-12-gabc1234".into();
         assert!(error(&release, &info).contains("development build"));
         assert!(error(&beta, &info).contains("development build"));
         info.running.string_version = "v4.48.0.1".into();
         assert!(error(&release, &info).contains("development build"));
+        // Development builds start in order of build time, not version.
+        info.running.timestamp = 100;
         assert!(PbzBundle::parse(&development, &info).is_ok());
+        info.running.timestamp = 101;
+        assert!(error(&development, &info).contains("development build"));
+        let unbootable = edited(|m| m["firmware"]["versionTag"] = "v4.48.1-3-gabc1234".into());
+        assert!(error(&unbootable, &info).contains("development build"));
+        info.running.timestamp = 0;
         info.running.string_version = "v4.48.0-rc1".into();
         assert!(PbzBundle::parse(&release, &info).is_ok());
         info.running.string_version = "v4.48.0-12-gabc1234".into();
@@ -419,6 +453,7 @@ pub(crate) mod tests {
         for running in [0, 1] {
             let bundle = PbzBundle::parse(&combined, &watch(OBELIX_PVT, Some(running))).unwrap();
             assert_eq!(bundle.info.slot, Some(1 - running));
+            assert_eq!(boot_priority(&bundle.firmware).unwrap() >> 32, 0x0104_3001);
         }
         let asterix = read("normal_asterix_v4.48.1.pbz");
         assert!(PbzBundle::parse(&asterix, &watch(ASTERIX, None)).is_ok());

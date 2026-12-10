@@ -1486,12 +1486,26 @@ fn show_progress(weak: &slint::Weak<AppWindow>) -> impl FnMut(u32, u32) + use<> 
     }
 }
 
+/// Largest firmware file the daemon accepts.
+const MAX_PBZ_BYTES: u64 = 32 * 1024 * 1024;
+
 /// Read a firmware file and have the daemon check it against the watch.
 /// Returns its bytes and the text asking the user to confirm the update.
 async fn check_firmware_file(path: &std::path::Path) -> cobble_client::Result<(Vec<u8>, String)> {
-    let pbz = tokio::fs::read(path).await.map_err(|error| {
+    let read_error = |error: std::io::Error| {
         cobble_client::Error::Failure(format!("read firmware file {}: {error}", path.display()))
-    })?;
+    };
+    let file = tokio::fs::File::open(path).await.map_err(read_error)?;
+    let mut pbz = Vec::new();
+    file.take(MAX_PBZ_BYTES + 1)
+        .read_to_end(&mut pbz)
+        .await
+        .map_err(read_error)?;
+    if pbz.len() as u64 > MAX_PBZ_BYTES {
+        return Err(cobble_client::Error::Failure(
+            "Firmware file is too large.".into(),
+        ));
+    }
     let info = CobbleClient::new()
         .await?
         .inspect_firmware_bytes(pbz.clone())

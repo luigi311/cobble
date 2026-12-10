@@ -65,6 +65,7 @@ impl Pebble {
         let _operation = self.install_operation.try_lock().map_err(|_| {
             PebbleError::Other("Firmware cannot be installed during another transfer".into())
         })?;
+        self.ensure_not_rebooting()?;
         let watch = self.get_watch_version().await?;
         let bundle = PbzBundle::parse(pbz, &watch)?;
         // Both sizes are bounded by the archive reader, so they fit.
@@ -118,13 +119,18 @@ impl Pebble {
             for cookie in cookies {
                 self.install_object(cookie).await?;
             }
+            // Until it reboots, the watch would accept another install, which
+            // would erase what was just written. Keep refusing them even if
+            // the wait below gives up.
+            {
+                let mut inner = self.inner.lock().unwrap();
+                inner.rebooting_connection = Some(inner.connection_id);
+            }
             self.send_pebble(
                 Endpoint::SystemMessage,
                 &build_system_message(system_message::FIRMWARE_UPDATE_COMPLETE),
             )?;
             guard.finished = true;
-            // Keep holding the operation lock: until it reboots, the watch would
-            // accept another install, which would erase what was just written.
             timeout(REBOOT_TIMEOUT, self.wait_disconnected())
                 .await
                 .map_err(|_| PebbleError::Timeout("waiting for the watch to restart".into()))
@@ -137,7 +143,13 @@ impl Pebble {
         let unacknowledged = progress.total_bytes - progress.transferred_bytes;
         let delivered = unacknowledged as usize <= PUT_CHUNK_SIZE;
         result.map_err(|error| {
-            if !delivered {
+            // A rejected chunk or commit leaves an image that fails its checksum.
+            // By the install step the image is complete, so it may still start.
+            let incomplete = matches!(
+                error,
+                PebbleError::PutBytesNack { phase, .. } if phase != "install"
+            );
+            if !delivered || incomplete {
                 return error;
             }
             PebbleError::Other(format!(
@@ -146,6 +158,19 @@ impl Pebble {
             ))
         })?;
         Ok(bundle.info)
+    }
+
+    /// Refuse transfers while the watch still has to reboot into new firmware.
+    pub(super) fn ensure_not_rebooting(&self) -> Result<(), PebbleError> {
+        let inner = self.inner.lock().unwrap();
+        if inner.rebooting_connection == Some(inner.connection_id) {
+            return Err(PebbleError::Other(
+                "Firmware was sent, but the watch has not restarted yet. Restart the watch before \
+                 installing anything else."
+                    .into(),
+            ));
+        }
+        Ok(())
     }
 
     async fn start_firmware_update(
@@ -182,7 +207,10 @@ mod tests {
         RejectFirmwareChunk,
         DisconnectInResources,
         DisconnectInLastFirmwareChunk,
+        RejectLastFirmwareChunk,
+        RejectFirmwareCommit,
         RejectInstall,
+        NeverReboot,
     }
 
     /// Install onto a fake `obelix_pvt` running `slot`, or with no slots.
@@ -235,7 +263,9 @@ mod tests {
                             assert!(device.install_operation.try_lock().is_err());
                             tokio::task::yield_now().await;
                             assert!(device.install_operation.try_lock().is_err());
-                            device.disconnect().await;
+                            if fault != Fault::NeverReboot {
+                                device.disconnect().await;
+                            }
                         }
                         system_message::FIRMWARE_UPDATE_FAILED => log.push("failed".into()),
                         other => panic!("unexpected system message {other}"),
@@ -273,11 +303,16 @@ mod tests {
                             || (payload[0] == 2
                                 && object == 1
                                 && fault == Fault::RejectFirmwareChunk)
+                            || (last_firmware_put && fault == Fault::RejectLastFirmwareChunk)
+                            || (payload[0] == 3
+                                && object == 1
+                                && fault == Fault::RejectFirmwareCommit)
                             || (payload[0] == 5 && fault == Fault::RejectInstall);
                         // The object type doubles as its cookie.
                         let cookie = if payload[0] == 5 { payload[4] } else { object };
                         reply(Endpoint::PutBytes, &[1 + u8::from(nack), 0, 0, 0, cookie]);
                     }
+                    Some(Endpoint::AppFetch) => log.push("app fetch".into()),
                     other => panic!("unexpected endpoint {other:?}"),
                 }
             }
@@ -296,7 +331,20 @@ mod tests {
         let result = pebble
             .install_firmware_with_progress(&pbz, |progress| last = progress)
             .await;
+        if fault == Fault::NeverReboot {
+            for error in [
+                pebble
+                    .install_firmware_with_progress(&pbz, |_| {})
+                    .await
+                    .unwrap_err(),
+                pebble.install_pbw(&[]).await.unwrap_err(),
+                pebble.fulfill_app_fetch(&[], 1).await.unwrap_err(),
+            ] {
+                assert!(error.to_string().contains("has not restarted"), "{error}");
+            }
+        }
         pebble.disconnect().await;
+        assert!(pebble.ensure_not_rebooting().is_ok());
         let log = timeout(Duration::from_secs(1), fake_watch)
             .await
             .unwrap()
@@ -377,5 +425,28 @@ mod tests {
                 .starts_with("Firmware was sent")
         );
         assert_eq!(log.last().unwrap(), "put 1");
+    }
+
+    #[tokio::test]
+    async fn rejected_final_data_reports_the_rejection() {
+        for (fault, expected) in [
+            (Fault::RejectLastFirmwareChunk, "put"),
+            (Fault::RejectFirmwareCommit, "commit"),
+        ] {
+            let (result, _, _) = install(fault, Some(0)).await;
+            assert!(matches!(
+                result,
+                Err(PebbleError::PutBytesNack { phase, .. }) if phase == expected
+            ));
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn installs_stay_blocked_until_the_watch_reboots() {
+        let (result, log, _) = install(Fault::NeverReboot, Some(0)).await;
+        let error = result.unwrap_err().to_string();
+        assert!(error.starts_with("Firmware was sent"), "{error}");
+        // Only the refused app fetch was answered after the completed update.
+        assert_eq!(log[log.len() - 2..], ["complete", "app fetch"]);
     }
 }

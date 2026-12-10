@@ -114,6 +114,9 @@ pub(crate) struct PebbleInner {
     pub(crate) put_bytes_pending: Option<oneshot::Sender<PutBytesResponse>>,
     /// Future awaiting the watch's answer to a FirmwareUpdateStart.
     pub(crate) firmware_start_pending: Option<oneshot::Sender<FirmwareUpdateStartStatus>>,
+    /// Connection on which the watch was told to reboot into new firmware.
+    /// Disconnecting changes `connection_id`, which ends the wait.
+    pub(crate) rebooting_connection: Option<u64>,
     /// Latest raw records observed through BlobDB2, keyed by wire DB and key.
     pub(crate) observed_preferences: HashMap<(u8, String), Vec<u8>>,
     /// Coalesced effective weather temperature-unit changes; startup subscribers see the latest.
@@ -167,6 +170,7 @@ impl PebbleInner {
             app_fetch_pending: HashMap::new(),
             put_bytes_pending: None,
             firmware_start_pending: None,
+            rebooting_connection: None,
             observed_preferences: HashMap::new(),
             weather_units_tx: tokio::sync::watch::channel(0).0,
             sync_done_tx,
