@@ -904,7 +904,7 @@ version = "0.10.0"
 dependencies = [
  "anyhow",
  "chrono",
- "libpebble-ble",
+ "cobble-contracts",
  "rusqlite",
  "tracing",
 ]

@@ -7,8 +7,8 @@ use std::os::unix::fs::PermissionsExt;
 
 use anyhow::Context;
 use chrono::NaiveDate;
-use libpebble_ble::DatalogData;
-use libpebble_ble::endpoints::datalog::tag as datalog_tag;
+use cobble_contracts::DatalogData;
+use cobble_contracts::datalog::tag as datalog_tag;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use tracing::{debug, warn};
 

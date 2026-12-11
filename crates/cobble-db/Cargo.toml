@@ -9,4 +9,4 @@ rusqlite = { version = "0.41", features = ["bundled"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 anyhow = "1"
 tracing = "0.1"
-libpebble-ble = { path = "../libpebble-ble" }
+cobble-contracts = { path = "../cobble-contracts" }
