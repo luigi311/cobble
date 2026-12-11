@@ -16,7 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use futures::StreamExt;
+use futures_util::StreamExt;
 use tracing::{debug, info, trace, warn};
 use zbus::{Connection, Message, MessageStream, OwnedVariant as OwnedValue};
 

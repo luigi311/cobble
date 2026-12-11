@@ -273,14 +273,14 @@ mod tests {
         stop.send_replace(true); // Parent times out while StartNotify reply is delayed.
         assert!(ready_rx.borrow().is_none());
         let mut waiter = Box::pin(done.wait());
-        assert!(futures::poll!(waiter.as_mut()).is_pending());
+        assert!(futures_util::poll!(waiter.as_mut()).is_pending());
         // Dropping a cancelled wait does not drop the StartNotify owner.
         drop(waiter);
         release_start.send(()).unwrap();
         stopping.await.unwrap();
         assert_eq!(*ready_rx.borrow_and_update(), Some(Ok(())));
         let mut waiter = Box::pin(done.wait());
-        assert!(futures::poll!(waiter.as_mut()).is_pending());
+        assert!(futures_util::poll!(waiter.as_mut()).is_pending());
         release_stop.send(()).unwrap();
         timeout(Duration::from_secs(1), waiter)
             .await
@@ -297,7 +297,7 @@ mod tests {
         let first = queue.push(subscription.shutdown());
         stopping.await.unwrap();
         let mut cancelled = Box::pin(first.wait());
-        assert!(futures::poll!(cancelled.as_mut()).is_pending());
+        assert!(futures_util::poll!(cancelled.as_mut()).is_pending());
         drop(cancelled);
         let (fallback_started, mut started) = oneshot::channel();
         let next = queue.push(async move {

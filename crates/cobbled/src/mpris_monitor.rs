@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use futures::StreamExt;
+use futures_util::StreamExt;
 use tokio::sync::Mutex;
 use tracing::{debug, trace, warn};
 use zbus::{Connection, MessageStream, OwnedVariant as OwnedValue};

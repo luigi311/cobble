@@ -11,7 +11,7 @@ use bluer::{
         remote::{Characteristic, CharacteristicWriteRequest},
     },
 };
-use futures::{Stream, StreamExt};
+use futures_util::{Stream, StreamExt};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::timeout;
 use tracing::{debug, warn};
@@ -107,7 +107,7 @@ pub fn start_gatt_client(
         }
         let mut subscription = Subscription::start(characteristics.notify);
         let notifications = subscription.events();
-        let notifications = futures::stream::unfold(notifications, |mut rx| async {
+        let notifications = futures_util::stream::unfold(notifications, |mut rx| async {
             rx.recv().await.map(|packet| (packet, rx))
         });
         let pending_write = PendingWrite::default();
@@ -298,7 +298,7 @@ mod tests {
         /// Run the production reverse I/O loop with channels and an optional write failure.
         fn new(fail_write: bool) -> Self {
             let (watch, notifications) = mpsc::unbounded_channel();
-            let notifications = futures::stream::unfold(notifications, |mut rx| async {
+            let notifications = futures_util::stream::unfold(notifications, |mut rx| async {
                 rx.recv().await.map(|packet| (packet, rx))
             });
             let (send, sent) = mpsc::unbounded_channel();

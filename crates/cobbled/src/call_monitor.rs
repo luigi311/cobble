@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use futures::StreamExt;
+use futures_util::StreamExt;
 use tokio::sync::{Mutex, mpsc};
 use tracing::{debug, trace, warn};
 use zbus::{Connection, MessageStream, OwnedVariant as OwnedValue};

@@ -7,15 +7,24 @@
 //!   database to avoid rate limits.
 //! * **Nominatim** (OpenStreetMap): reverse geocodes coordinates to a city name.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use ashpd::desktop::location::{Accuracy, CreateSessionOptions, LocationProxy};
-use futures::StreamExt;
+use futures_util::StreamExt;
 use tracing::debug;
+use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 
 use crate::http;
 use cobble_db::{AppDb, IpLocation};
+
+const PORTAL_BUS: &str = "org.freedesktop.portal.Desktop";
+const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
+const LOCATION_IFACE: &str = "org.freedesktop.portal.Location";
+const REQUEST_IFACE: &str = "org.freedesktop.portal.Request";
+const SESSION_IFACE: &str = "org.freedesktop.portal.Session";
+/// `XdpLocationAccuracy::City` in `org.freedesktop.portal.Location`.
+const ACCURACY_CITY: u32 = 2;
 
 /// Get coordinates and a human-readable city name.
 ///
@@ -31,54 +40,112 @@ pub async fn get_location(db: Option<Arc<Mutex<AppDb>>>) -> anyhow::Result<(f64,
 }
 
 async fn try_location_portal() -> anyhow::Result<(f64, f64, String)> {
-    let proxy = LocationProxy::new()
+    let conn = zbus::Connection::session()
+        .await
+        .map_err(|e| anyhow::anyhow!("Location portal D-Bus session: {e}"))?;
+    let sender = conn
+        .unique_name()
+        .ok_or_else(|| anyhow::anyhow!("Location portal: missing unique bus name"))?
+        .as_str()
+        .trim_start_matches(':')
+        .replace('.', "_");
+
+    let location_proxy = zbus::Proxy::new(&conn, PORTAL_BUS, PORTAL_PATH, LOCATION_IFACE)
         .await
         .map_err(|e| anyhow::anyhow!("Location portal: {e}"))?;
-    let session = proxy
-        .create_session(CreateSessionOptions::default().set_accuracy(Accuracy::City))
+
+    let session_token = format!("cobble_loc_sess_{}", fastrand::u64(..));
+    let mut create_opts: HashMap<&str, Variant<'_>> = HashMap::new();
+    create_opts.insert("session_handle_token", Variant::from(session_token.as_str()));
+    create_opts.insert("accuracy", Variant::from(ACCURACY_CITY));
+
+    let session_path: OwnedObjectPath = location_proxy
+        .call("CreateSession", &(create_opts,))
         .await
         .map_err(|e| anyhow::anyhow!("Location portal CreateSession: {e}"))?;
+
     let location = async {
-        let mut updates = proxy
-            .receive_location_updated()
+        let mut updates = location_proxy
+            .receive_signal("LocationUpdated")
             .await
             .map_err(|e| anyhow::anyhow!("Location portal LocationUpdated: {e}"))?;
+
+        let handle_token = format!("cobble_loc_req_{}", fastrand::u64(..));
+        let request_path =
+            format!("/org/freedesktop/portal/desktop/request/{sender}/{handle_token}");
+        let request_proxy = zbus::Proxy::new(&conn, PORTAL_BUS, request_path, REQUEST_IFACE)
+            .await
+            .map_err(|e| anyhow::anyhow!("Location portal Request proxy: {e}"))?;
+        let mut response_stream = request_proxy
+            .receive_signal("Response")
+            .await
+            .map_err(|e| anyhow::anyhow!("Location portal Request Response: {e}"))?;
+
+        let mut start_opts: HashMap<&str, Variant<'_>> = HashMap::new();
+        start_opts.insert("handle_token", Variant::from(handle_token.as_str()));
 
         // Poll Start and LocationUpdated together so an immediate update cannot race
         // with signal subscription. A generous timeout leaves time for a first-run
         // permission prompt without holding up the IP fallback indefinitely.
         tokio::time::timeout(Duration::from_secs(30), async {
-            let (_, location) = tokio::try_join!(
+            let (_, coords) = tokio::try_join!(
                 async {
-                    proxy
-                        .start(&session, None, Default::default())
+                    let _: OwnedObjectPath = location_proxy
+                        .call("Start", &(session_path.as_ref(), "", start_opts))
                         .await
-                        .map_err(|e| anyhow::anyhow!("Location portal Start: {e}"))?
-                        .response()
-                        .map_err(|e| anyhow::anyhow!("Location portal permission: {e}"))?;
+                        .map_err(|e| anyhow::anyhow!("Location portal Start: {e}"))?;
+                    let msg = response_stream
+                        .next()
+                        .await
+                        .ok_or_else(|| anyhow::anyhow!("Location portal response stream ended"))?;
+                    let (code, _results): (u32, HashMap<String, OwnedVariant>) = msg
+                        .body()
+                        .deserialize()
+                        .map_err(|e| anyhow::anyhow!("Location portal response decode: {e}"))?;
+                    if code != 0 {
+                        return Err(anyhow::anyhow!(
+                            "Location portal permission denied (response {code})"
+                        ));
+                    }
                     Ok::<(), anyhow::Error>(())
                 },
                 async {
-                    updates
-                        .next()
-                        .await
-                        .ok_or_else(|| anyhow::anyhow!("Location portal update stream ended"))
+                    while let Some(msg) = updates.next().await {
+                        let (path, data): (OwnedObjectPath, HashMap<String, OwnedVariant>) = msg
+                            .body()
+                            .deserialize()
+                            .map_err(|e| anyhow::anyhow!("Location portal update decode: {e}"))?;
+                        if path != session_path {
+                            continue;
+                        }
+                        let lat: f64 = data
+                            .get("Latitude")
+                            .and_then(|v| f64::try_from(v).ok())
+                            .ok_or_else(|| anyhow::anyhow!("Location portal missing Latitude"))?;
+                        let lon: f64 = data
+                            .get("Longitude")
+                            .and_then(|v| f64::try_from(v).ok())
+                            .ok_or_else(|| anyhow::anyhow!("Location portal missing Longitude"))?;
+                        return Ok::<(f64, f64), anyhow::Error>((lat, lon));
+                    }
+                    Err(anyhow::anyhow!("Location portal update stream ended"))
                 }
             )?;
-            Ok::<_, anyhow::Error>(location)
+            Ok::<_, anyhow::Error>(coords)
         })
         .await
         .map_err(|_| anyhow::anyhow!("Location portal update timed out"))?
     }
     .await;
 
-    if let Err(e) = session.close().await {
+    if let Ok(session_proxy) =
+        zbus::Proxy::new(&conn, PORTAL_BUS, session_path.as_ref(), SESSION_IFACE).await
+        && let Err(e) = session_proxy.call::<_, _, ()>("Close", &()).await
+    {
         debug!("Location portal session close failed: {e}");
     }
 
-    let location = location?;
-    let lat = location.latitude();
-    let lon = location.longitude();
+    let (lat, lon) = location?;
     let name = reverse_geocode(lat, lon).await?;
     Ok((lat, lon, name))
 }

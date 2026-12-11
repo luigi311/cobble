@@ -26,7 +26,7 @@ use bluer::{
         },
     },
 };
-use futures::StreamExt;
+use futures_util::StreamExt;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::timeout;
 use tracing::{debug, warn};

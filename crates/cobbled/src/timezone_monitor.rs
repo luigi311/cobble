@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use futures::StreamExt;
+use futures_util::StreamExt;
 use tracing::{debug, error, info, warn};
 use zbus::{Connection, MatchRule, MessageStream, OwnedVariant as OwnedValue, message::Type};
 
