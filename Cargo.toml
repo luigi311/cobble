@@ -14,6 +14,19 @@ members = [
 resolver = "2"
 
 [profile.release]
-opt-level = 3
-lto = true
-codegen-units = 1
+opt-level = 2
+lto = "thin"
+codegen-units = 16
+strip = "symbols"
+
+[profile.release-fast]
+inherits = "release"
+opt-level = 1
+lto = false
+codegen-units = 64
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
