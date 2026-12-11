@@ -643,6 +643,8 @@ fn client_for_url(url: &reqwest::Url) -> anyhow::Result<reqwest::blocking::Clien
         bail!("URL hostname resolves to a non-public address");
     }
 
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
     reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(30))
         .redirect(reqwest::redirect::Policy::none())
