@@ -7,7 +7,7 @@
 
 import { Palette } from "theme.slint";
 import { DaySteps, SleepBar, NapSession, NapSummary, HealthSession, WatchDevice, InstalledApp, DeviceConfigEntry, SleepStats, HeartStats, HeartTrendPoint } from "types.slint";
-import { Toggle, FormField, InfoRow, SettingsRow, ActionButton, PeriodControl, ErrorBanner, LoadingBanner, EnumSetting, NumericSetting, NavigationBar, PageScroll, InstallProgress } from "widgets.slint";
+import { Toggle, ToggleRow, FormField, InfoRow, SettingsRow, ActionButton, PeriodControl, ErrorBanner, LoadingBanner, EnumSetting, NumericSetting, NavigationBar, PageScroll, InstallProgress } from "widgets.slint";
 import { StepsChart, SleepChart, NapSummaryCard, SessionList, SleepStatsPanel, HeartStatsPanel } from "charts.slint";
 import { StoreState, InstalledPage, StoreListPage, StoreDetailPage } from "store.slint";
 
@@ -275,19 +275,19 @@ export component AppWindow inherits Window {
             height: root.header-height; background: Palette.header;
             HorizontalLayout {
                 padding-left: 12px; padding-right: 16px; spacing: 8px;
-                if root.settings-detail: ActionButton {
-                    label: "‹"; width: 48px; height: 48px; accessible-label: "Back to settings";
+                if root.settings-detail || root.store-detail: ActionButton {
+                    label: "‹"; width: 48px; height: 48px;
+                    accessible-label: root.settings-detail ? "Back to settings" : "Back to the app store";
                     y: (parent.height - self.height) / 2;
-                    enabled: !root.action-busy;
+                    enabled: root.settings-detail ? !root.action-busy : true;
                     clicked => {
-                        root.settings-page = 0; root.confirm-action = "";
-                        root.action-status = ""; root.action-error = false;
+                        if (root.settings-detail) {
+                            root.settings-page = 0; root.confirm-action = "";
+                            root.action-status = ""; root.action-error = false;
+                        } else {
+                            StoreState.detail-open = false;
+                        }
                     }
-                }
-                if root.store-detail: ActionButton {
-                    label: "‹"; width: 48px; height: 48px; accessible-label: "Back to the app store";
-                    y: (parent.height - self.height) / 2;
-                    clicked => { StoreState.detail-open = false; }
                 }
                 Text {
                     text: root.store-detail ? StoreState.detail.title : root.settings-detail ? (root.settings-page == 1 ? "Daemon Config" : root.settings-page == 3 ? "Device Config" : root.settings-page == 4 ? "Device Info" : "Device Actions")
@@ -785,127 +785,95 @@ export component AppWindow inherits Window {
                         }
                     }
 
-                    if root.dc-watch-id != "": Text { text: "Watch"; color: Palette.muted; font-size: 12px; }
-                    if root.dc-watch-id != "": Rectangle {
-                        background: Palette.surface; border-radius: 10px;
-                        VerticalLayout {
-                            padding: 14px; spacing: 8px;
-                            InfoRow { label: "Identity"; value: root.dc-watch-id; }
-                            InfoRow { label: "Platform"; value: root.dc-platform; }
-                            InfoRow { label: "Firmware"; value: root.dc-firmware; }
-                            InfoRow { label: "Last read"; value: root.dc-last-read; }
+                    if root.dc-watch-id != "": VerticalLayout {
+                        spacing: 10px;
+                        Text { text: "Watch"; color: Palette.muted; font-size: 12px; }
+                        Rectangle {
+                            background: Palette.surface; border-radius: 10px;
+                            VerticalLayout {
+                                padding: 14px; spacing: 8px;
+                                InfoRow { label: "Identity"; value: root.dc-watch-id; }
+                                InfoRow { label: "Platform"; value: root.dc-platform; }
+                                InfoRow { label: "Firmware"; value: root.dc-firmware; }
+                                InfoRow { label: "Last read"; value: root.dc-last-read; }
+                            }
                         }
                     }
 
-                    if root.dc-height != "": Text { text: "Health & Profile"; color: Palette.muted; font-size: 12px; }
-                    if root.dc-height != "": Rectangle {
-                        background: Palette.surface; border-radius: 10px;
-                        VerticalLayout {
-                            padding: 14px; spacing: 8px;
-                            EnumSetting {
-                                label: "Distance units"; options: ["Metric", "Imperial"];
-                                selected-index <=> root.dc-units-index;
-                                enabled: root.dc-units-available && !root.dc-applying;
-                                changed => { root.dc-dirty = true; root.device-health-changed(); }
-                            }
-                            NumericSetting {
-                                label: "Height"; value <=> root.dc-height-mm; minimum: 1000; maximum: 2200;
-                                step: root.dc-units-index == 0 ? 5 : 25; display-value: root.dc-height-display;
-                                enabled: root.dc-health-available && !root.dc-applying;
-                                changed => { root.dc-dirty = true; root.device-health-changed(); }
-                            }
-                            NumericSetting {
-                                label: "Weight"; value <=> root.dc-weight-dag; minimum: 3000; maximum: 20000;
-                                step: root.dc-units-index == 0 ? 10 : 45; display-value: root.dc-weight-display;
-                                enabled: root.dc-health-available && !root.dc-applying;
-                                changed => { root.dc-dirty = true; root.device-health-changed(); }
-                            }
-                            NumericSetting {
-                                label: "Age"; value <=> root.dc-age-value; minimum: 1; maximum: 120;
-                                enabled: root.dc-health-available && !root.dc-applying;
-                                changed => { root.dc-dirty = true; }
-                            }
-                            EnumSetting {
-                                label: "Sex"; options: ["Female", "Male", "Other"];
-                                selected-index <=> root.dc-gender-index;
-                                enabled: root.dc-health-available && !root.dc-applying;
-                                changed => { root.dc-dirty = true; }
-                            }
-                            HorizontalLayout {
-                                min-height: 48px;
-                                Text { min-width: 0px; horizontal-stretch: 1; wrap: word-wrap; text: "Health tracking"; color: Palette.text; font-size: 13px; vertical-alignment: center; }
-                                Rectangle { horizontal-stretch: 1; }
-                                Toggle { checked <=> root.dc-tracking-value; enabled: root.dc-health-available && !root.dc-applying; toggled => { root.dc-dirty = true; } }
-                            }
-                            HorizontalLayout {
-                                min-height: 48px;
-                                Text { min-width: 0px; horizontal-stretch: 1; wrap: word-wrap; text: "Activity insights"; color: Palette.text; font-size: 13px; vertical-alignment: center; }
-                                Rectangle { horizontal-stretch: 1; }
-                                Toggle { checked <=> root.dc-activity-insights-value; enabled: root.dc-health-available && !root.dc-applying; toggled => { root.dc-dirty = true; } }
-                            }
-                            HorizontalLayout {
-                                min-height: 48px;
-                                Text { min-width: 0px; horizontal-stretch: 1; wrap: word-wrap; text: "Sleep insights"; color: Palette.text; font-size: 13px; vertical-alignment: center; }
-                                Rectangle { horizontal-stretch: 1; }
-                                Toggle { checked <=> root.dc-sleep-insights-value; enabled: root.dc-health-available && !root.dc-applying; toggled => { root.dc-dirty = true; } }
-                            }
-                            if root.dc-hrm-available: HorizontalLayout {
-                                min-height: 48px;
-                                Text { min-width: 0px; horizontal-stretch: 1; wrap: word-wrap; text: "Heart-rate monitor"; color: Palette.text; font-size: 13px; vertical-alignment: center; }
-                                Rectangle { horizontal-stretch: 1; }
-                                Toggle { checked <=> root.dc-hrm-enabled-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
-                            }
-                            if root.dc-hrm-interval-available: EnumSetting {
-                                label: "Background sampling"; options: root.dc-hrm-interval-options;
-                                selected-index <=> root.dc-hrm-interval-index; enabled: !root.dc-applying;
-                                changed => { root.dc-dirty = true; }
-                            }
-                            if root.dc-hrm-during-activity-available: HorizontalLayout {
-                                min-height: 48px;
-                                Text { min-width: 0px; horizontal-stretch: 1; wrap: word-wrap; text: "HR during activities"; color: Palette.text; font-size: 13px; vertical-alignment: center; }
-                                Rectangle { horizontal-stretch: 1; }
-                                Toggle { checked <=> root.dc-hrm-during-activity-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
+                    if root.dc-height != "": VerticalLayout {
+                        spacing: 10px;
+                        Text { text: "Health & Profile"; color: Palette.muted; font-size: 12px; }
+                        Rectangle {
+                            background: Palette.surface; border-radius: 10px;
+                            VerticalLayout {
+                                padding-top: 14px; padding-left: 14px; padding-right: 14px; padding-bottom: 6px; spacing: 0px;
+                                EnumSetting {
+                                    bottom-gap: 8px;
+                                    label: "Distance units"; options: ["Metric", "Imperial"];
+                                    selected-index <=> root.dc-units-index;
+                                    enabled: root.dc-units-available && !root.dc-applying;
+                                    changed => { root.dc-dirty = true; root.device-health-changed(); }
+                                }
+                                NumericSetting {
+                                    bottom-gap: 8px;
+                                    label: "Height"; value <=> root.dc-height-mm; minimum: 1000; maximum: 2200;
+                                    step: root.dc-units-index == 0 ? 5 : 25; display-value: root.dc-height-display;
+                                    enabled: root.dc-health-available && !root.dc-applying;
+                                    changed => { root.dc-dirty = true; root.device-health-changed(); }
+                                }
+                                NumericSetting {
+                                    bottom-gap: 8px;
+                                    label: "Weight"; value <=> root.dc-weight-dag; minimum: 3000; maximum: 20000;
+                                    step: root.dc-units-index == 0 ? 10 : 45; display-value: root.dc-weight-display;
+                                    enabled: root.dc-health-available && !root.dc-applying;
+                                    changed => { root.dc-dirty = true; root.device-health-changed(); }
+                                }
+                                NumericSetting {
+                                    bottom-gap: 8px;
+                                    label: "Age"; value <=> root.dc-age-value; minimum: 1; maximum: 120;
+                                    enabled: root.dc-health-available && !root.dc-applying;
+                                    changed => { root.dc-dirty = true; }
+                                }
+                                EnumSetting {
+                                    bottom-gap: 8px;
+                                    label: "Sex"; options: ["Female", "Male", "Other"];
+                                    selected-index <=> root.dc-gender-index;
+                                    enabled: root.dc-health-available && !root.dc-applying;
+                                    changed => { root.dc-dirty = true; }
+                                }
+                                ToggleRow { bottom-gap: 8px; label: "Health tracking"; checked <=> root.dc-tracking-value; enabled: root.dc-health-available && !root.dc-applying; toggled => { root.dc-dirty = true; } }
+                                ToggleRow { bottom-gap: 8px; label: "Activity insights"; checked <=> root.dc-activity-insights-value; enabled: root.dc-health-available && !root.dc-applying; toggled => { root.dc-dirty = true; } }
+                                ToggleRow { bottom-gap: 8px; label: "Sleep insights"; checked <=> root.dc-sleep-insights-value; enabled: root.dc-health-available && !root.dc-applying; toggled => { root.dc-dirty = true; } }
+                                ToggleRow { shown: root.dc-hrm-available; bottom-gap: 8px; label: "Heart-rate monitor"; checked <=> root.dc-hrm-enabled-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
+                                EnumSetting {
+                                    shown: root.dc-hrm-interval-available; bottom-gap: 8px;
+                                    label: "Background sampling"; options: root.dc-hrm-interval-options;
+                                    selected-index <=> root.dc-hrm-interval-index; enabled: !root.dc-applying;
+                                    changed => { root.dc-dirty = true; }
+                                }
+                                ToggleRow { shown: root.dc-hrm-during-activity-available; bottom-gap: 8px; label: "HR during activities"; checked <=> root.dc-hrm-during-activity-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
                             }
                         }
                     }
 
                     if root.dc-clock-24h-available || root.dc-timezone-manual-available || root.dc-stationary-mode-available
-                        || root.dc-left-handed-available || root.dc-text-size-available: Text {
-                        text: "Time & Display"; color: Palette.muted; font-size: 12px;
-                    }
-                    if root.dc-clock-24h-available || root.dc-timezone-manual-available || root.dc-stationary-mode-available
-                        || root.dc-left-handed-available || root.dc-text-size-available: Rectangle {
-                        background: Palette.surface; border-radius: 10px;
-                        VerticalLayout {
-                            padding: 14px; spacing: 8px;
-                            if root.dc-clock-24h-available: HorizontalLayout {
-                                min-height: 48px;
-                                Text { min-width: 0px; horizontal-stretch: 1; wrap: word-wrap; text: "24-hour clock"; color: Palette.text; font-size: 13px; vertical-alignment: center; }
-                                Rectangle { horizontal-stretch: 1; }
-                                Toggle { checked <=> root.dc-clock-24h-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
-                            }
-                            if root.dc-timezone-manual-available: HorizontalLayout {
-                                min-height: 48px;
-                                Text { min-width: 0px; horizontal-stretch: 1; wrap: word-wrap; text: "Manual timezone source"; color: Palette.text; font-size: 13px; vertical-alignment: center; }
-                                Rectangle { horizontal-stretch: 1; }
-                                Toggle { checked <=> root.dc-timezone-manual-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
-                            }
-                            if root.dc-stationary-mode-available: HorizontalLayout {
-                                min-height: 48px;
-                                Text { min-width: 0px; horizontal-stretch: 1; wrap: word-wrap; text: "Standby mode"; color: Palette.text; font-size: 13px; vertical-alignment: center; }
-                                Rectangle { horizontal-stretch: 1; }
-                                Toggle { checked <=> root.dc-stationary-mode-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
-                            }
-                            if root.dc-left-handed-available: HorizontalLayout {
-                                min-height: 48px;
-                                Text { min-width: 0px; horizontal-stretch: 1; wrap: word-wrap; text: "Left-handed orientation"; color: Palette.text; font-size: 13px; vertical-alignment: center; }
-                                Rectangle { horizontal-stretch: 1; }
-                                Toggle { checked <=> root.dc-left-handed-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
-                            }
-                            if root.dc-text-size-available: EnumSetting {
-                                label: "Text size"; options: root.dc-text-size-options;
-                                selected-index <=> root.dc-text-size-index; enabled: !root.dc-applying;
-                                changed => { root.dc-dirty = true; }
+                        || root.dc-left-handed-available || root.dc-text-size-available: VerticalLayout {
+                        spacing: 10px;
+                        Text { text: "Time & Display"; color: Palette.muted; font-size: 12px; }
+                        Rectangle {
+                            background: Palette.surface; border-radius: 10px;
+                            VerticalLayout {
+                                padding-top: 14px; padding-left: 14px; padding-right: 14px; padding-bottom: 6px; spacing: 0px;
+                                ToggleRow { shown: root.dc-clock-24h-available; bottom-gap: 8px; label: "24-hour clock"; checked <=> root.dc-clock-24h-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
+                                ToggleRow { shown: root.dc-timezone-manual-available; bottom-gap: 8px; label: "Manual timezone source"; checked <=> root.dc-timezone-manual-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
+                                ToggleRow { shown: root.dc-stationary-mode-available; bottom-gap: 8px; label: "Standby mode"; checked <=> root.dc-stationary-mode-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
+                                ToggleRow { shown: root.dc-left-handed-available; bottom-gap: 8px; label: "Left-handed orientation"; checked <=> root.dc-left-handed-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
+                                EnumSetting {
+                                    shown: root.dc-text-size-available; bottom-gap: 8px;
+                                    label: "Text size"; options: root.dc-text-size-options;
+                                    selected-index <=> root.dc-text-size-index; enabled: !root.dc-applying;
+                                    changed => { root.dc-dirty = true; }
+                                }
                             }
                         }
                     }
@@ -915,139 +883,131 @@ export component AppWindow inherits Window {
                         || root.dc-light-dynamic-legacy-available || root.dc-light-preset-available
                         || root.dc-light-dynamic-mode-available || root.dc-menu-wrap-available || root.dc-menu-vibe-available
                         || root.dc-light-color-available || root.dc-motion-sensitivity-available
-                        || root.dc-light-ambient-threshold-available || root.dc-dynamic-backlight-threshold-available: Text {
-                        text: "Backlight & Input"; color: Palette.muted; font-size: 12px;
-                    }
-
-                    if root.dc-light-enabled-available || root.dc-light-ambient-available || root.dc-light-motion-available
-                        || root.dc-light-timeout-available || root.dc-light-touch-available || root.dc-light-intensity-available
-                        || root.dc-light-dynamic-legacy-available || root.dc-light-preset-available
-                        || root.dc-light-dynamic-mode-available || root.dc-menu-wrap-available || root.dc-menu-vibe-available
-                        || root.dc-light-color-available || root.dc-motion-sensitivity-available
-                        || root.dc-light-ambient-threshold-available || root.dc-dynamic-backlight-threshold-available: Rectangle {
-                        background: Palette.surface; border-radius: 10px;
-                        VerticalLayout {
-                            padding: 14px; spacing: 8px;
-                            if root.dc-light-enabled-available: HorizontalLayout { min-height: 48px; Text { min-width: 0px; horizontal-stretch: 1; wrap: word-wrap; text: "Backlight"; color: Palette.text; font-size: 13px; vertical-alignment: center; } Rectangle { horizontal-stretch: 1; } Toggle { checked <=> root.dc-light-enabled-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } } }
-                            if root.dc-light-ambient-available: HorizontalLayout { min-height: 48px; Text { min-width: 0px; horizontal-stretch: 1; wrap: word-wrap; text: "Ambient light sensor"; color: Palette.text; font-size: 13px; vertical-alignment: center; } Rectangle { horizontal-stretch: 1; } Toggle { checked <=> root.dc-light-ambient-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } } }
-                            if root.dc-light-motion-available: HorizontalLayout { min-height: 48px; Text { text: "Motion wake"; color: Palette.text; font-size: 13px; vertical-alignment: center; } Rectangle { horizontal-stretch: 1; } Toggle { checked <=> root.dc-light-motion-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } } }
-                            if root.dc-light-timeout-available: NumericSetting { label: "Backlight timeout"; value <=> root.dc-light-timeout-ms; minimum: 1000; maximum: 10000; step: 1000; suffix: "ms"; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
-                            if root.dc-light-touch-available: EnumSetting { label: "Tap wake"; options: ["Double Tap", "Tap", "Off"]; selected-index <=> root.dc-light-touch-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
-                            if root.dc-light-intensity-available: EnumSetting { label: "Intensity"; options: ["Low", "Medium", "High", "Blinding"]; selected-index <=> root.dc-light-intensity-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
-                            if root.dc-light-dynamic-legacy-available: HorizontalLayout { min-height: 48px; Text { min-width: 0px; horizontal-stretch: 1; wrap: word-wrap; text: "Dynamic intensity"; color: Palette.text; font-size: 13px; vertical-alignment: center; } Rectangle { horizontal-stretch: 1; } Toggle { checked <=> root.dc-light-dynamic-legacy-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } } }
-                            if root.dc-light-preset-available: EnumSetting { label: "Preset"; options: ["Max Brightness", "Standard", "Battery Saver", "Advanced"]; selected-index <=> root.dc-light-preset-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
-                            if root.dc-light-dynamic-mode-available: EnumSetting { label: "Dynamic mode"; options: ["Off", "Bright", "Standard", "Dim"]; selected-index <=> root.dc-light-dynamic-mode-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
-                            if root.dc-menu-wrap-available: HorizontalLayout { min-height: 48px; Text { text: "Menu wrap-around"; color: Palette.text; font-size: 13px; vertical-alignment: center; } Rectangle { horizontal-stretch: 1; } Toggle { checked <=> root.dc-menu-wrap-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } } }
-                            if root.dc-menu-vibe-available: EnumSetting { label: "Menu vibration"; options: ["No Vibe", "On Wrap Around", "When Locked"]; selected-index <=> root.dc-menu-vibe-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
-                            if root.dc-light-color-available: EnumSetting { label: "Backlight color"; options: ["Red", "Orange", "Yellow", "Lime", "Green", "Cyan", "Blue", "Purple", "Magenta", "Pink", "Warm White", "Cool White", "Existing custom color"]; selected-index <=> root.dc-light-color-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
-                            if root.dc-motion-sensitivity-available || root.dc-light-ambient-threshold-available || root.dc-dynamic-backlight-threshold-available: HorizontalLayout {
-                                min-height: 48px;
-                                Text { min-width: 0px; horizontal-stretch: 1; wrap: word-wrap; text: "Advanced backlight controls"; color: Palette.text; font-size: 13px; vertical-alignment: center; }
-                                Rectangle { horizontal-stretch: 1; }
-                                Toggle { checked <=> root.dc-backlight-advanced-expanded; enabled: !root.dc-applying; }
+                        || root.dc-light-ambient-threshold-available || root.dc-dynamic-backlight-threshold-available: VerticalLayout {
+                        spacing: 10px;
+                        Text { text: "Backlight & Input"; color: Palette.muted; font-size: 12px; }
+                        Rectangle {
+                            background: Palette.surface; border-radius: 10px;
+                            VerticalLayout {
+                                padding-top: 14px; padding-left: 14px; padding-right: 14px; padding-bottom: 6px; spacing: 0px;
+                                ToggleRow { shown: root.dc-light-enabled-available; bottom-gap: 8px; label: "Backlight"; checked <=> root.dc-light-enabled-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
+                                ToggleRow { shown: root.dc-light-ambient-available; bottom-gap: 8px; label: "Ambient light sensor"; checked <=> root.dc-light-ambient-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
+                                ToggleRow { shown: root.dc-light-motion-available; bottom-gap: 8px; label: "Motion wake"; checked <=> root.dc-light-motion-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
+                                NumericSetting { shown: root.dc-light-timeout-available; bottom-gap: 8px; label: "Backlight timeout"; value <=> root.dc-light-timeout-ms; minimum: 1000; maximum: 10000; step: 1000; suffix: "ms"; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
+                                EnumSetting { shown: root.dc-light-touch-available; bottom-gap: 8px; label: "Tap wake"; options: ["Double Tap", "Tap", "Off"]; selected-index <=> root.dc-light-touch-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
+                                EnumSetting { shown: root.dc-light-intensity-available; bottom-gap: 8px; label: "Intensity"; options: ["Low", "Medium", "High", "Blinding"]; selected-index <=> root.dc-light-intensity-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
+                                ToggleRow { shown: root.dc-light-dynamic-legacy-available; bottom-gap: 8px; label: "Dynamic intensity"; checked <=> root.dc-light-dynamic-legacy-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
+                                EnumSetting { shown: root.dc-light-preset-available; bottom-gap: 8px; label: "Preset"; options: ["Max Brightness", "Standard", "Battery Saver", "Advanced"]; selected-index <=> root.dc-light-preset-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
+                                EnumSetting { shown: root.dc-light-dynamic-mode-available; bottom-gap: 8px; label: "Dynamic mode"; options: ["Off", "Bright", "Standard", "Dim"]; selected-index <=> root.dc-light-dynamic-mode-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
+                                ToggleRow { shown: root.dc-menu-wrap-available; bottom-gap: 8px; label: "Menu wrap-around"; checked <=> root.dc-menu-wrap-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
+                                EnumSetting { shown: root.dc-menu-vibe-available; bottom-gap: 8px; label: "Menu vibration"; options: ["No Vibe", "On Wrap Around", "When Locked"]; selected-index <=> root.dc-menu-vibe-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
+                                EnumSetting { shown: root.dc-light-color-available; bottom-gap: 8px; label: "Backlight color"; options: ["Red", "Orange", "Yellow", "Lime", "Green", "Cyan", "Blue", "Purple", "Magenta", "Pink", "Warm White", "Cool White", "Existing custom color"]; selected-index <=> root.dc-light-color-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
+                                ToggleRow { shown: root.dc-motion-sensitivity-available || root.dc-light-ambient-threshold-available || root.dc-dynamic-backlight-threshold-available; bottom-gap: 8px; label: "Advanced backlight controls"; checked <=> root.dc-backlight-advanced-expanded; enabled: !root.dc-applying; }
+                                EnumSetting { shown: root.dc-backlight-advanced-expanded && root.dc-motion-sensitivity-available; bottom-gap: 8px; label: "Motion sensitivity"; options: ["Very Low", "Low", "Medium-Low", "Medium", "Medium-High", "High", "Very High"]; selected-index <=> root.dc-motion-sensitivity-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
+                                NumericSetting { shown: root.dc-backlight-advanced-expanded && root.dc-light-ambient-threshold-available; bottom-gap: 8px; label: "Ambient light threshold"; value <=> root.dc-light-ambient-threshold; minimum: 1; maximum: 4096; step: 1; suffix: ""; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
+                                NumericSetting { shown: root.dc-backlight-advanced-expanded && root.dc-dynamic-backlight-threshold-available; bottom-gap: 8px; label: "Dynamic minimum threshold"; value <=> root.dc-dynamic-backlight-threshold; minimum: 0; maximum: 4096; step: 1; suffix: ""; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
                             }
-                            if root.dc-backlight-advanced-expanded && root.dc-motion-sensitivity-available: EnumSetting { label: "Motion sensitivity"; options: ["Very Low", "Low", "Medium-Low", "Medium", "Medium-High", "High", "Very High"]; selected-index <=> root.dc-motion-sensitivity-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
-                            if root.dc-backlight-advanced-expanded && root.dc-light-ambient-threshold-available: NumericSetting { label: "Ambient light threshold"; value <=> root.dc-light-ambient-threshold; minimum: 1; maximum: 4096; step: 1; suffix: ""; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
-                            if root.dc-backlight-advanced-expanded && root.dc-dynamic-backlight-threshold-available: NumericSetting { label: "Dynamic minimum threshold"; value <=> root.dc-dynamic-backlight-threshold; minimum: 0; maximum: 4096; step: 1; suffix: ""; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
                         }
                     }
 
                     if root.dc-notif-filter-available || root.dc-notif-design-available || root.dc-notif-delay-available
                         || root.dc-notif-backlight-available || root.dc-notification-text-size-available || root.dc-notif-timeout-available || root.dc-vibe-intensity-available
-                        || root.dc-vibe-notifications-available || root.dc-vibe-calls-available || root.dc-vibe-alarms-available: Text {
-                        text: "Notifications & Vibration"; color: Palette.muted; font-size: 12px;
-                    }
-                    if root.dc-notif-filter-available || root.dc-notif-design-available || root.dc-notif-delay-available
-                        || root.dc-notif-backlight-available || root.dc-notification-text-size-available || root.dc-notif-timeout-available || root.dc-vibe-intensity-available
-                        || root.dc-vibe-notifications-available || root.dc-vibe-calls-available || root.dc-vibe-alarms-available: Rectangle {
-                        background: Palette.surface; border-radius: 10px;
-                        VerticalLayout { padding: 14px; spacing: 8px;
-                            if root.dc-notif-filter-available: EnumSetting { label: "Notification filter"; options: ["All Off", "Phone Calls", "All On"]; selected-index <=> root.dc-notif-filter-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
-                            if root.dc-notification-text-size-available: EnumSetting { label: "Notification text size"; options: root.dc-notification-text-size-options; selected-index <=> root.dc-notification-text-size-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
-                            if root.dc-notif-design-available: HorizontalLayout { min-height: 48px; Text { min-width: 0px; horizontal-stretch: 1; wrap: word-wrap; text: "Alternative B/W design"; color: Palette.text; font-size: 13px; vertical-alignment: center; } Rectangle { horizontal-stretch: 1; } Toggle { checked <=> root.dc-notif-design-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } } }
-                            if root.dc-notif-delay-available: HorizontalLayout { min-height: 48px; Text { min-width: 0px; horizontal-stretch: 1; wrap: word-wrap; text: "Delay vibration"; color: Palette.text; font-size: 13px; vertical-alignment: center; } Rectangle { horizontal-stretch: 1; } Toggle { checked <=> root.dc-notif-delay-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } } }
-                            if root.dc-notif-backlight-available: HorizontalLayout { min-height: 48px; Text { text: "Notification backlight"; color: Palette.text; font-size: 13px; vertical-alignment: center; } Rectangle { horizontal-stretch: 1; } Toggle { checked <=> root.dc-notif-backlight-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } } }
-                            if root.dc-notif-timeout-available: NumericSetting { label: "Notification timeout"; value <=> root.dc-notif-timeout-ms; minimum: 0; maximum: 600000; step: 30000; suffix: "ms"; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
-                            if root.dc-vibe-intensity-available: EnumSetting { label: "Vibration intensity"; options: ["Low", "Medium", "High"]; selected-index <=> root.dc-vibe-intensity-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
-                            if root.dc-vibe-notifications-available: EnumSetting { label: "Notification pattern"; options: ["Disabled", "Short Low", "Short High", "Pulse", "Nudge Nudge", "Jackhammer", "Mario"]; selected-index <=> root.dc-vibe-notifications-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
-                            if root.dc-vibe-calls-available: EnumSetting { label: "Call pattern"; options: ["Disabled", "Long Low", "Long High", "Pulse", "Nudge Nudge", "Jackhammer", "Mario"]; selected-index <=> root.dc-vibe-calls-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
-                            if root.dc-vibe-alarms-available: EnumSetting { label: "Alarm pattern"; options: ["Long Low", "Long High", "Pulse", "Nudge Nudge", "Jackhammer", "Reveille", "Mario", "Gentle"]; selected-index <=> root.dc-vibe-alarms-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
-                        }
-                    }
-
-                    if root.dc-dnd-manual-available || root.dc-dnd-smart-available || root.dc-dnd-interruptions-available
-                        || root.dc-dnd-show-notifications-available || root.dc-dnd-motion-backlight-available || root.dc-dnd-auto-dismiss-available: Text {
-                        text: "Quiet Time"; color: Palette.muted; font-size: 12px;
-                    }
-                    if root.dc-dnd-manual-available || root.dc-dnd-smart-available || root.dc-dnd-interruptions-available
-                        || root.dc-dnd-show-notifications-available || root.dc-dnd-motion-backlight-available || root.dc-dnd-auto-dismiss-available: Rectangle {
-                        background: Palette.surface; border-radius: 10px;
-                        VerticalLayout { padding: 14px; spacing: 8px;
-                            if root.dc-dnd-manual-available: HorizontalLayout { min-height: 48px; Text { min-width: 0px; horizontal-stretch: 1; wrap: word-wrap; text: "Manual Quiet Time"; color: Palette.text; font-size: 13px; vertical-alignment: center; } Rectangle { horizontal-stretch: 1; } Toggle { checked <=> root.dc-dnd-manual-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } } }
-                            if root.dc-dnd-smart-available: HorizontalLayout { min-height: 48px; Text { min-width: 0px; horizontal-stretch: 1; wrap: word-wrap; text: "Calendar-aware Quiet Time"; color: Palette.text; font-size: 13px; vertical-alignment: center; } Rectangle { horizontal-stretch: 1; } Toggle { checked <=> root.dc-dnd-smart-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } } }
-                            if root.dc-dnd-interruptions-available: EnumSetting { label: "Allowed interruptions"; options: ["None", "Phone Calls"]; selected-index <=> root.dc-dnd-interruptions-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
-                            if root.dc-dnd-show-notifications-available: EnumSetting { label: "Notifications"; options: ["Hide", "Show"]; selected-index <=> root.dc-dnd-show-notifications-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
-                            if root.dc-dnd-motion-backlight-available: HorizontalLayout { min-height: 48px; Text { min-width: 0px; horizontal-stretch: 1; wrap: word-wrap; text: "Motion backlight"; color: Palette.text; font-size: 13px; vertical-alignment: center; } Rectangle { horizontal-stretch: 1; } Toggle { checked <=> root.dc-dnd-motion-backlight-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } } }
-                            if root.dc-dnd-auto-dismiss-available: HorizontalLayout { min-height: 48px; Text { text: "Auto-dismiss notifications"; color: Palette.text; font-size: 13px; vertical-alignment: center; } Rectangle { horizontal-stretch: 1; } Toggle { checked <=> root.dc-dnd-auto-dismiss-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } } }
-                        }
-                    }
-
-                    if root.dc-timeline-quick-view-available || root.dc-timeline-minutes-available: Text {
-                        text: "Timeline"; color: Palette.muted; font-size: 12px;
-                    }
-                    if root.dc-timeline-quick-view-available || root.dc-timeline-minutes-available: Rectangle {
-                        background: Palette.surface; border-radius: 10px;
-                        VerticalLayout { padding: 14px; spacing: 8px;
-                            if root.dc-timeline-quick-view-available: HorizontalLayout { min-height: 48px; Text { text: "Quick View"; color: Palette.text; font-size: 13px; vertical-alignment: center; } Rectangle { horizontal-stretch: 1; } Toggle { checked <=> root.dc-timeline-quick-view-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } } }
-                            if root.dc-timeline-minutes-available: NumericSetting { label: "Show before event"; value <=> root.dc-timeline-minutes; minimum: 0; maximum: 30; step: 1; suffix: "min"; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
-                        }
-                    }
-
-                    if root.dc-music-volume-available || root.dc-music-progress-available: Text {
-                        text: "Music"; color: Palette.muted; font-size: 12px;
-                    }
-                    if root.dc-music-volume-available || root.dc-music-progress-available: Rectangle {
-                        background: Palette.surface; border-radius: 10px;
-                        VerticalLayout { padding: 14px; spacing: 8px;
-                            if root.dc-music-volume-available: HorizontalLayout { min-height: 48px; Text { min-width: 0px; horizontal-stretch: 1; wrap: word-wrap; text: "Volume controls"; color: Palette.text; font-size: 13px; vertical-alignment: center; } Rectangle { horizontal-stretch: 1; } Toggle { checked <=> root.dc-music-volume-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } } }
-                            if root.dc-music-progress-available: HorizontalLayout { min-height: 48px; Text { text: "Progress bar"; color: Palette.text; font-size: 13px; vertical-alignment: center; } Rectangle { horizontal-stretch: 1; } Toggle { checked <=> root.dc-music-progress-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } } }
-                        }
-                    }
-
-                    if root.dc-ql-up-available || root.dc-ql-down-available || root.dc-ql-select-available || root.dc-ql-back-available
-                        || root.dc-ql-combo-back-up-available || root.dc-ql-combo-up-down-available
-                        || root.dc-ql-tap-up-available || root.dc-ql-tap-down-available: Text {
-                        text: "Quick Launch"; color: Palette.muted; font-size: 12px;
-                    }
-
-                    if root.dc-language-available || root.dc-language-english-available: Text {
-                        text: "Language"; color: Palette.muted; font-size: 12px;
-                    }
-                    if root.dc-language-available || root.dc-language-english-available: Rectangle {
-                        background: Palette.surface; border-radius: 10px;
-                        VerticalLayout { padding: 14px; spacing: 8px;
-                            if root.dc-language-available: EnumSetting { label: "Language"; options: root.dc-language-options; selected-index <=> root.dc-language-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
-                            if root.dc-language-english-available: HorizontalLayout {
-                                min-height: 48px;
-                                Text { min-width: 0px; horizontal-stretch: 1; wrap: word-wrap; text: "Use English"; color: Palette.text; font-size: 13px; vertical-alignment: center; }
-                                Rectangle { horizontal-stretch: 1; }
-                                Toggle { checked <=> root.dc-language-english-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
+                        || root.dc-vibe-notifications-available || root.dc-vibe-calls-available || root.dc-vibe-alarms-available: VerticalLayout {
+                        spacing: 10px;
+                        Text { text: "Notifications & Vibration"; color: Palette.muted; font-size: 12px; }
+                        Rectangle {
+                            background: Palette.surface; border-radius: 10px;
+                            VerticalLayout {
+                                padding-top: 14px; padding-left: 14px; padding-right: 14px; padding-bottom: 6px; spacing: 0px;
+                                EnumSetting { shown: root.dc-notif-filter-available; bottom-gap: 8px; label: "Notification filter"; options: ["All Off", "Phone Calls", "All On"]; selected-index <=> root.dc-notif-filter-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
+                                EnumSetting { shown: root.dc-notification-text-size-available; bottom-gap: 8px; label: "Notification text size"; options: root.dc-notification-text-size-options; selected-index <=> root.dc-notification-text-size-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
+                                ToggleRow { shown: root.dc-notif-design-available; bottom-gap: 8px; label: "Alternative B/W design"; checked <=> root.dc-notif-design-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
+                                ToggleRow { shown: root.dc-notif-delay-available; bottom-gap: 8px; label: "Delay vibration"; checked <=> root.dc-notif-delay-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
+                                ToggleRow { shown: root.dc-notif-backlight-available; bottom-gap: 8px; label: "Notification backlight"; checked <=> root.dc-notif-backlight-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
+                                NumericSetting { shown: root.dc-notif-timeout-available; bottom-gap: 8px; label: "Notification timeout"; value <=> root.dc-notif-timeout-ms; minimum: 0; maximum: 600000; step: 30000; suffix: "ms"; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
+                                EnumSetting { shown: root.dc-vibe-intensity-available; bottom-gap: 8px; label: "Vibration intensity"; options: ["Low", "Medium", "High"]; selected-index <=> root.dc-vibe-intensity-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
+                                EnumSetting { shown: root.dc-vibe-notifications-available; bottom-gap: 8px; label: "Notification pattern"; options: ["Disabled", "Short Low", "Short High", "Pulse", "Nudge Nudge", "Jackhammer", "Mario"]; selected-index <=> root.dc-vibe-notifications-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
+                                EnumSetting { shown: root.dc-vibe-calls-available; bottom-gap: 8px; label: "Call pattern"; options: ["Disabled", "Long Low", "Long High", "Pulse", "Nudge Nudge", "Jackhammer", "Mario"]; selected-index <=> root.dc-vibe-calls-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
+                                EnumSetting { shown: root.dc-vibe-alarms-available; bottom-gap: 8px; label: "Alarm pattern"; options: ["Long Low", "Long High", "Pulse", "Nudge Nudge", "Jackhammer", "Reveille", "Mario", "Gentle"]; selected-index <=> root.dc-vibe-alarms-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
                             }
                         }
                     }
+
+                    if root.dc-dnd-manual-available || root.dc-dnd-smart-available || root.dc-dnd-interruptions-available
+                        || root.dc-dnd-show-notifications-available || root.dc-dnd-motion-backlight-available || root.dc-dnd-auto-dismiss-available: VerticalLayout {
+                        spacing: 10px;
+                        Text { text: "Quiet Time"; color: Palette.muted; font-size: 12px; }
+                        Rectangle {
+                            background: Palette.surface; border-radius: 10px;
+                            VerticalLayout {
+                                padding-top: 14px; padding-left: 14px; padding-right: 14px; padding-bottom: 6px; spacing: 0px;
+                                ToggleRow { shown: root.dc-dnd-manual-available; bottom-gap: 8px; label: "Manual Quiet Time"; checked <=> root.dc-dnd-manual-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
+                                ToggleRow { shown: root.dc-dnd-smart-available; bottom-gap: 8px; label: "Calendar-aware Quiet Time"; checked <=> root.dc-dnd-smart-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
+                                EnumSetting { shown: root.dc-dnd-interruptions-available; bottom-gap: 8px; label: "Allowed interruptions"; options: ["None", "Phone Calls"]; selected-index <=> root.dc-dnd-interruptions-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
+                                EnumSetting { shown: root.dc-dnd-show-notifications-available; bottom-gap: 8px; label: "Notifications"; options: ["Hide", "Show"]; selected-index <=> root.dc-dnd-show-notifications-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
+                                ToggleRow { shown: root.dc-dnd-motion-backlight-available; bottom-gap: 8px; label: "Motion backlight"; checked <=> root.dc-dnd-motion-backlight-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
+                                ToggleRow { shown: root.dc-dnd-auto-dismiss-available; bottom-gap: 8px; label: "Auto-dismiss notifications"; checked <=> root.dc-dnd-auto-dismiss-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
+                            }
+                        }
+                    }
+
+                    if root.dc-timeline-quick-view-available || root.dc-timeline-minutes-available: VerticalLayout {
+                        spacing: 10px;
+                        Text { text: "Timeline"; color: Palette.muted; font-size: 12px; }
+                        Rectangle {
+                            background: Palette.surface; border-radius: 10px;
+                            VerticalLayout {
+                                padding-top: 14px; padding-left: 14px; padding-right: 14px; padding-bottom: 6px; spacing: 0px;
+                                ToggleRow { shown: root.dc-timeline-quick-view-available; bottom-gap: 8px; label: "Quick View"; checked <=> root.dc-timeline-quick-view-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
+                                NumericSetting { shown: root.dc-timeline-minutes-available; bottom-gap: 8px; label: "Show before event"; value <=> root.dc-timeline-minutes; minimum: 0; maximum: 30; step: 1; suffix: "min"; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
+                            }
+                        }
+                    }
+
+                    if root.dc-music-volume-available || root.dc-music-progress-available: VerticalLayout {
+                        spacing: 10px;
+                        Text { text: "Music"; color: Palette.muted; font-size: 12px; }
+                        Rectangle {
+                            background: Palette.surface; border-radius: 10px;
+                            VerticalLayout {
+                                padding-top: 14px; padding-left: 14px; padding-right: 14px; padding-bottom: 6px; spacing: 0px;
+                                ToggleRow { shown: root.dc-music-volume-available; bottom-gap: 8px; label: "Volume controls"; checked <=> root.dc-music-volume-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
+                                ToggleRow { shown: root.dc-music-progress-available; bottom-gap: 8px; label: "Progress bar"; checked <=> root.dc-music-progress-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
+                            }
+                        }
+                    }
+
+                    if root.dc-language-available || root.dc-language-english-available: VerticalLayout {
+                        spacing: 10px;
+                        Text { text: "Language"; color: Palette.muted; font-size: 12px; }
+                        Rectangle {
+                            background: Palette.surface; border-radius: 10px;
+                            VerticalLayout {
+                                padding-top: 14px; padding-left: 14px; padding-right: 14px; padding-bottom: 6px; spacing: 0px;
+                                EnumSetting { shown: root.dc-language-available; bottom-gap: 8px; label: "Language"; options: root.dc-language-options; selected-index <=> root.dc-language-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
+                                ToggleRow { shown: root.dc-language-english-available; bottom-gap: 8px; label: "Use English"; checked <=> root.dc-language-english-value; enabled: !root.dc-applying; toggled => { root.dc-dirty = true; } }
+                            }
+                        }
+                    }
+
                     if root.dc-ql-up-available || root.dc-ql-down-available || root.dc-ql-select-available || root.dc-ql-back-available
                         || root.dc-ql-combo-back-up-available || root.dc-ql-combo-up-down-available
-                        || root.dc-ql-tap-up-available || root.dc-ql-tap-down-available: Rectangle {
-                        background: Palette.surface; border-radius: 10px;
-                        VerticalLayout { padding: 14px; spacing: 8px;
-                            if root.dc-ql-up-available: EnumSetting { label: "Hold Up"; options: ["None", "Quiet Time", "Backlight", "Motion Backlight", "Airplane Mode", "Timeline Past", "Timeline Future", "Health", "Existing app"]; selected-index <=> root.dc-ql-up-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
-                            if root.dc-ql-down-available: EnumSetting { label: "Hold Down"; options: ["None", "Quiet Time", "Backlight", "Motion Backlight", "Airplane Mode", "Timeline Past", "Timeline Future", "Health", "Existing app"]; selected-index <=> root.dc-ql-down-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
-                            if root.dc-ql-select-available: EnumSetting { label: "Hold Select"; options: ["None", "Quiet Time", "Backlight", "Motion Backlight", "Airplane Mode", "Timeline Past", "Timeline Future", "Health", "Existing app"]; selected-index <=> root.dc-ql-select-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
-                            if root.dc-ql-back-available: EnumSetting { label: "Hold Back"; options: ["None", "Quiet Time", "Backlight", "Motion Backlight", "Airplane Mode", "Timeline Past", "Timeline Future", "Health", "Existing app"]; selected-index <=> root.dc-ql-back-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
-                            if root.dc-ql-combo-back-up-available: EnumSetting { label: "Hold Back + Up"; options: ["None", "Quiet Time", "Backlight", "Motion Backlight", "Airplane Mode", "Timeline Past", "Timeline Future", "Health", "Existing app"]; selected-index <=> root.dc-ql-combo-back-up-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
-                            if root.dc-ql-combo-up-down-available: EnumSetting { label: "Hold Up + Down"; options: ["None", "Quiet Time", "Backlight", "Motion Backlight", "Airplane Mode", "Timeline Past", "Timeline Future", "Health", "Existing app"]; selected-index <=> root.dc-ql-combo-up-down-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
-                            if root.dc-ql-tap-up-available: EnumSetting { label: "Tap Up"; options: ["None", "Quiet Time", "Backlight", "Motion Backlight", "Airplane Mode", "Timeline Past", "Timeline Future", "Health", "Existing app"]; selected-index <=> root.dc-ql-tap-up-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
-                            if root.dc-ql-tap-down-available: EnumSetting { label: "Tap Down"; options: ["None", "Quiet Time", "Backlight", "Motion Backlight", "Airplane Mode", "Timeline Past", "Timeline Future", "Health", "Existing app"]; selected-index <=> root.dc-ql-tap-down-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
+                        || root.dc-ql-tap-up-available || root.dc-ql-tap-down-available: VerticalLayout {
+                        spacing: 10px;
+                        Text { text: "Quick Launch"; color: Palette.muted; font-size: 12px; }
+                        Rectangle {
+                            background: Palette.surface; border-radius: 10px;
+                            VerticalLayout {
+                                padding-top: 14px; padding-left: 14px; padding-right: 14px; padding-bottom: 6px; spacing: 0px;
+                                EnumSetting { shown: root.dc-ql-up-available; bottom-gap: 8px; label: "Hold Up"; options: ["None", "Quiet Time", "Backlight", "Motion Backlight", "Airplane Mode", "Timeline Past", "Timeline Future", "Health", "Existing app"]; selected-index <=> root.dc-ql-up-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
+                                EnumSetting { shown: root.dc-ql-down-available; bottom-gap: 8px; label: "Hold Down"; options: ["None", "Quiet Time", "Backlight", "Motion Backlight", "Airplane Mode", "Timeline Past", "Timeline Future", "Health", "Existing app"]; selected-index <=> root.dc-ql-down-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
+                                EnumSetting { shown: root.dc-ql-select-available; bottom-gap: 8px; label: "Hold Select"; options: ["None", "Quiet Time", "Backlight", "Motion Backlight", "Airplane Mode", "Timeline Past", "Timeline Future", "Health", "Existing app"]; selected-index <=> root.dc-ql-select-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
+                                EnumSetting { shown: root.dc-ql-back-available; bottom-gap: 8px; label: "Hold Back"; options: ["None", "Quiet Time", "Backlight", "Motion Backlight", "Airplane Mode", "Timeline Past", "Timeline Future", "Health", "Existing app"]; selected-index <=> root.dc-ql-back-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
+                                EnumSetting { shown: root.dc-ql-combo-back-up-available; bottom-gap: 8px; label: "Hold Back + Up"; options: ["None", "Quiet Time", "Backlight", "Motion Backlight", "Airplane Mode", "Timeline Past", "Timeline Future", "Health", "Existing app"]; selected-index <=> root.dc-ql-combo-back-up-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
+                                EnumSetting { shown: root.dc-ql-combo-up-down-available; bottom-gap: 8px; label: "Hold Up + Down"; options: ["None", "Quiet Time", "Backlight", "Motion Backlight", "Airplane Mode", "Timeline Past", "Timeline Future", "Health", "Existing app"]; selected-index <=> root.dc-ql-combo-up-down-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
+                                EnumSetting { shown: root.dc-ql-tap-up-available; bottom-gap: 8px; label: "Tap Up"; options: ["None", "Quiet Time", "Backlight", "Motion Backlight", "Airplane Mode", "Timeline Past", "Timeline Future", "Health", "Existing app"]; selected-index <=> root.dc-ql-tap-up-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
+                                EnumSetting { shown: root.dc-ql-tap-down-available; bottom-gap: 8px; label: "Tap Down"; options: ["None", "Quiet Time", "Backlight", "Motion Backlight", "Airplane Mode", "Timeline Past", "Timeline Future", "Health", "Existing app"]; selected-index <=> root.dc-ql-tap-down-index; enabled: !root.dc-applying; changed => { root.dc-dirty = true; } }
+                            }
                         }
                     }
 

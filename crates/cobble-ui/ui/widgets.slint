@@ -88,9 +88,9 @@ export component Toggle inherits Rectangle {
     accessible-value: root.checked ? "On" : "Off";
     width: 52px; height: 48px;
     background: transparent;
-    opacity: enabled ? 1.0 : 0.5;
     Rectangle {
         width: 50px; height: 28px; y: 10px; border-radius: 14px;
+        opacity: root.enabled ? 1.0 : 0.5;
         background: root.checked ? Palette.accent : Palette.surface;
         border-width: toggle-focus.has-focus ? 2px : 1px;
         border-color: toggle-focus.has-focus || root.checked ? Palette.accent : Palette.muted;
@@ -110,6 +110,27 @@ export component Toggle inherits Rectangle {
             } else { reject }
         }
         TouchArea { enabled: root.enabled; clicked => { root.checked = !root.checked; root.toggled(root.checked); } }
+    }
+}
+
+export component ToggleRow inherits Rectangle {
+    in property <string> label;
+    in-out property <bool> checked: false;
+    in property <bool> enabled: true;
+    in property <bool> shown: true;
+    in property <length> bottom-gap: 0px;
+    callback toggled(bool);
+    min-height: root.shown ? 48px + root.bottom-gap : 0px;
+    preferred-height: root.shown ? max(48px, row.preferred-height) + root.bottom-gap : 0px;
+    max-height: root.shown ? 100000px : 0px;
+    row := HorizontalLayout {
+        y: 0px;
+        width: parent.width;
+        height: max(0px, parent.height - (root.shown ? root.bottom-gap : 0px));
+        visible: root.shown;
+        Text { min-width: 0px; horizontal-stretch: 1; wrap: word-wrap; text: root.label; color: Palette.text; font-size: 13px; vertical-alignment: center; }
+        Rectangle { horizontal-stretch: 1; }
+        Toggle { checked <=> root.checked; enabled: root.shown && root.enabled; toggled(v) => { root.toggled(v); } }
     }
 }
 
@@ -195,17 +216,20 @@ export component ActionButton inherits Rectangle {
     accessible-role: button;
     accessible-label: root.label;
     height: 52px;
-    border-radius: 10px;
-    background: Palette.surface;
-    border-width: button-focus.has-focus || root.danger ? 2px : 0px;
-    border-color: button-focus.has-focus ? Palette.accent : Palette.red;
-    opacity: root.enabled ? 1.0 : 0.4;
-    Text {
-        x: 12px; width: parent.width - 24px;
-        text: root.label;
-        color: root.danger ? Palette.red : Palette.accent;
-        font-size: 15px; font-weight: 600; wrap: word-wrap;
-        horizontal-alignment: center; vertical-alignment: center;
+    Rectangle {
+        width: 100%; height: 100%;
+        border-radius: 10px;
+        background: Palette.surface;
+        border-width: button-focus.has-focus || root.danger ? 2px : 0px;
+        border-color: button-focus.has-focus ? Palette.accent : Palette.red;
+        opacity: root.enabled ? 1.0 : 0.4;
+        Text {
+            x: 12px; width: parent.width - 24px;
+            text: root.label;
+            color: root.danger ? Palette.red : Palette.accent;
+            font-size: 15px; font-weight: 600; wrap: word-wrap;
+            horizontal-alignment: center; vertical-alignment: center;
+        }
     }
     button-focus := FocusScope {
         enabled: root.enabled;
@@ -245,28 +269,42 @@ export component EnumSetting inherits Rectangle {
     in property <[string]> options;
     in-out property <int> selected-index: 0;
     in property <bool> enabled: true;
+    in property <bool> shown: true;
+    in property <length> bottom-gap: 0px;
     callback changed(int);
     accessible-role: combobox;
     accessible-label: root.label;
     accessible-value: root.options.length > 0 && root.selected-index >= 0 && root.selected-index < root.options.length ? root.options[root.selected-index] : "";
-    min-height: 64px; border-radius: 8px; background: Palette.surface;
-    border-width: enum-focus.has-focus ? 2px : 0px; border-color: Palette.accent;
-    opacity: root.enabled ? 1.0 : 0.5;
-    VerticalLayout {
-        padding: 12px; spacing: 6px;
-        Text { text: root.label; color: Palette.text; font-size: 13px; vertical-alignment: center; wrap: word-wrap; }
-        HorizontalLayout {
-            spacing: 8px;
-            Text {
-                text: root.options.length > 0 && root.selected-index >= 0 && root.selected-index < root.options.length
-                    ? root.options[root.selected-index] : "—";
-                color: Palette.accent; font-size: 14px; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1;
+    min-height: root.shown ? 64px + root.bottom-gap : 0px;
+    preferred-height: root.shown ? max(64px, card.preferred-height) + root.bottom-gap : 0px;
+    max-height: root.shown ? 100000px : 0px;
+    card := Rectangle {
+        y: 0px;
+        width: 100%;
+        height: max(0px, parent.height - (root.shown ? root.bottom-gap : 0px));
+        visible: root.shown;
+        border-radius: 8px; background: Palette.surface;
+        border-width: enum-focus.has-focus ? 2px : 0px; border-color: Palette.accent;
+        opacity: root.enabled ? 1.0 : 0.5;
+        VerticalLayout {
+            padding: 12px; spacing: 6px;
+            Text { text: root.label; color: Palette.text; font-size: 13px; vertical-alignment: center; wrap: word-wrap; }
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: root.options.length > 0 && root.selected-index >= 0 && root.selected-index < root.options.length
+                        ? root.options[root.selected-index] : "—";
+                    color: Palette.accent; font-size: 14px; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1;
+                }
+                Text { text: "›"; color: Palette.muted; font-size: 20px; vertical-alignment: center; }
             }
-            Text { text: "›"; color: Palette.muted; font-size: 20px; vertical-alignment: center; }
         }
     }
     enum-focus := FocusScope {
-        enabled: root.enabled && root.options.length > 0;
+        y: 0px;
+        width: 100%;
+        height: max(0px, parent.height - (root.shown ? root.bottom-gap : 0px));
+        enabled: root.shown && root.enabled && root.options.length > 0;
         key-pressed(event) => {
             if (event.text == Key.LeftArrow) {
                 root.selected-index = Math.mod(root.selected-index + root.options.length - 1, root.options.length);
@@ -277,6 +315,7 @@ export component EnumSetting inherits Rectangle {
             } else { reject }
         }
         TouchArea {
+            enabled: root.shown && root.enabled && root.options.length > 0;
             clicked => {
                 root.selected-index = Math.mod(root.selected-index + 1, root.options.length);
                 root.changed(root.selected-index);
@@ -294,6 +333,8 @@ export component NumericSetting inherits Rectangle {
     in property <string> suffix;
     in property <string> display-value;
     in property <bool> enabled: true;
+    in property <bool> shown: true;
+    in property <length> bottom-gap: 0px;
     callback changed(int);
     accessible-role: spinbox;
     accessible-label: root.label;
@@ -301,46 +342,58 @@ export component NumericSetting inherits Rectangle {
     accessible-value-minimum: root.minimum;
     accessible-value-maximum: root.maximum;
     accessible-value-step: root.step;
-    min-height: 96px; border-radius: 8px; background: Palette.surface;
-    border-width: numeric-focus.has-focus ? 2px : 0px; border-color: Palette.accent;
-    opacity: root.enabled ? 1.0 : 0.5;
-    VerticalLayout {
-        padding: 12px; spacing: 6px;
-        Text { text: root.label; color: Palette.text; font-size: 13px; vertical-alignment: center; wrap: word-wrap; }
-        HorizontalLayout {
-            spacing: 8px;
-            Rectangle {
-                width: 48px; height: 48px; border-radius: 6px; background: Palette.bg;
-                Text { text: "−"; color: Palette.accent; font-size: 18px; horizontal-alignment: center; vertical-alignment: center; }
-                TouchArea {
-                    enabled: root.enabled && root.value > root.minimum;
-                    clicked => {
-                        root.value = max(root.minimum, root.value - root.step);
-                        root.changed(root.value);
+    min-height: root.shown ? 96px + root.bottom-gap : 0px;
+    preferred-height: root.shown ? max(96px, card.preferred-height) + root.bottom-gap : 0px;
+    max-height: root.shown ? 100000px : 0px;
+    card := Rectangle {
+        y: 0px;
+        width: 100%;
+        height: max(0px, parent.height - (root.shown ? root.bottom-gap : 0px));
+        visible: root.shown;
+        border-radius: 8px; background: Palette.surface;
+        border-width: numeric-focus.has-focus ? 2px : 0px; border-color: Palette.accent;
+        opacity: root.enabled ? 1.0 : 0.5;
+        VerticalLayout {
+            padding: 12px; spacing: 6px;
+            Text { text: root.label; color: Palette.text; font-size: 13px; vertical-alignment: center; wrap: word-wrap; }
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle {
+                    width: 48px; height: 48px; border-radius: 6px; background: Palette.bg;
+                    Text { text: "−"; color: Palette.accent; font-size: 18px; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea {
+                        enabled: root.shown && root.enabled && root.value > root.minimum;
+                        clicked => {
+                            root.value = max(root.minimum, root.value - root.step);
+                            root.changed(root.value);
+                        }
                     }
                 }
-            }
-            Text {
-                text: root.display-value != "" ? root.display-value
-                    : root.value + (root.suffix == "" ? "" : " " + root.suffix);
-                color: Palette.text; font-size: 13px; horizontal-alignment: center; vertical-alignment: center;
-                min-width: 0px; horizontal-stretch: 1; wrap: word-wrap;
-            }
-            Rectangle {
-                width: 48px; height: 48px; border-radius: 6px; background: Palette.bg;
-                Text { text: "+"; color: Palette.accent; font-size: 18px; horizontal-alignment: center; vertical-alignment: center; }
-                TouchArea {
-                    enabled: root.enabled && root.value < root.maximum;
-                    clicked => {
-                        root.value = min(root.maximum, root.value + root.step);
-                        root.changed(root.value);
+                Text {
+                    text: root.display-value != "" ? root.display-value
+                        : root.value + (root.suffix == "" ? "" : " " + root.suffix);
+                    color: Palette.text; font-size: 13px; horizontal-alignment: center; vertical-alignment: center;
+                    min-width: 0px; horizontal-stretch: 1; wrap: word-wrap;
+                }
+                Rectangle {
+                    width: 48px; height: 48px; border-radius: 6px; background: Palette.bg;
+                    Text { text: "+"; color: Palette.accent; font-size: 18px; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea {
+                        enabled: root.shown && root.enabled && root.value < root.maximum;
+                        clicked => {
+                            root.value = min(root.maximum, root.value + root.step);
+                            root.changed(root.value);
+                        }
                     }
                 }
             }
         }
     }
     numeric-focus := FocusScope {
-        enabled: root.enabled;
+        y: 0px;
+        width: 100%;
+        height: max(0px, parent.height - (root.shown ? root.bottom-gap : 0px));
+        enabled: root.shown && root.enabled;
         // Let +/- receive the first tap; keyboard focus remains available by Tab.
         focus-on-click: false;
         key-pressed(event) => {
@@ -362,24 +415,29 @@ export component UnitSelector inherits Rectangle {
     accessible-role: combobox;
     accessible-label: root.label;
     accessible-value: root.units.length > 0 && root.selected-index >= 0 && root.selected-index < root.units.length ? root.units[root.selected-index] : "";
-    min-height: 88px; border-radius: 8px; background: Palette.surface;
-    border-width: unit-focus.has-focus ? 2px : 0px; border-color: Palette.accent;
-    opacity: root.enabled ? 1.0 : 0.5;
-    VerticalLayout {
-        padding: 12px; spacing: 6px;
-        Text { text: root.label; color: Palette.text; font-size: 13px; wrap: word-wrap; }
-        HorizontalLayout {
-            spacing: 6px;
-            for unit[index] in root.units: Rectangle {
-                horizontal-stretch: 1; height: 48px; border-radius: 6px;
-                background: index == root.selected-index ? Palette.accent : Palette.bg;
-                Text {
-                    text: unit; color: index == root.selected-index ? white : Palette.muted;
-                    font-size: 12px; horizontal-alignment: center; vertical-alignment: center;
-                }
-                TouchArea {
-                    enabled: root.enabled;
-                    clicked => { root.selected-index = index; root.changed(index); }
+    min-height: 88px;
+    preferred-height: max(88px, card.preferred-height);
+    card := Rectangle {
+        width: 100%; height: 100%;
+        border-radius: 8px; background: Palette.surface;
+        border-width: unit-focus.has-focus ? 2px : 0px; border-color: Palette.accent;
+        opacity: root.enabled ? 1.0 : 0.5;
+        VerticalLayout {
+            padding: 12px; spacing: 6px;
+            Text { text: root.label; color: Palette.text; font-size: 13px; wrap: word-wrap; }
+            HorizontalLayout {
+                spacing: 6px;
+                for unit[index] in root.units: Rectangle {
+                    horizontal-stretch: 1; height: 48px; border-radius: 6px;
+                    background: index == root.selected-index ? Palette.accent : Palette.bg;
+                    Text {
+                        text: unit; color: index == root.selected-index ? white : Palette.muted;
+                        font-size: 12px; horizontal-alignment: center; vertical-alignment: center;
+                    }
+                    TouchArea {
+                        enabled: root.enabled;
+                        clicked => { root.selected-index = index; root.changed(index); }
+                    }
                 }
             }
         }
@@ -437,24 +495,28 @@ export component SegBtn inherits Rectangle {
     in property <string> label;
     in property <bool> active;
     in property <bool> enabled: true;
+    in property <brush> inactive-bg: transparent;
     callback clicked;
     accessible-role: button;
     accessible-label: root.label;
     height: 48px;
     horizontal-stretch: 1;
-    border-radius: 7px;
-    background: active ? Palette.accent : transparent;
-    opacity: root.enabled ? 1 : 0.4;
-    border-width: seg-focus.has-focus ? 2px : 0px;
-    border-color: Palette.accent;
-    animate background { duration: 120ms; easing: ease-in-out; }
-    Text {
-        text: root.label;
-        color: root.active ? white : Palette.muted;
-        font-size: 13px;
-        font-weight: root.active ? 700 : 400;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    Rectangle {
+        width: 100%; height: 100%;
+        border-radius: 7px;
+        background: root.active ? Palette.accent : root.inactive-bg;
+        opacity: root.enabled ? 1 : 0.4;
+        border-width: seg-focus.has-focus ? 2px : 0px;
+        border-color: Palette.accent;
+        animate background { duration: 120ms; easing: ease-in-out; }
+        Text {
+            text: root.label;
+            color: root.active ? white : Palette.muted;
+            font-size: 13px;
+            font-weight: root.active ? 700 : 400;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
     }
     seg-focus := FocusScope {
         enabled: root.enabled;
@@ -498,7 +560,7 @@ export component PeriodControl inherits Rectangle {
         y: root.single-row ? 11px : 68px;
         width: root.single-row ? (root.width - 40px) / 2 : root.width - 32px;
         height: 48px; spacing: 4px;
-        SegBtn { width: 48px; label: "‹"; background: Palette.surface; accessible-label: "Previous period"; clicked => { root.go-back(); } }
+        SegBtn { width: 48px; label: "‹"; inactive-bg: Palette.surface; accessible-label: "Previous period"; clicked => { root.go-back(); } }
         Rectangle {
             horizontal-stretch: 1;
             Text {
@@ -507,6 +569,6 @@ export component PeriodControl inherits Rectangle {
                 horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap;
             }
         }
-        SegBtn { width: 48px; label: "›"; enabled: root.can-forward; background: Palette.surface; accessible-label: "Next period"; clicked => { root.go-forward(); } }
+        SegBtn { width: 48px; label: "›"; enabled: root.can-forward; inactive-bg: Palette.surface; accessible-label: "Next period"; clicked => { root.go-forward(); } }
     }
 }

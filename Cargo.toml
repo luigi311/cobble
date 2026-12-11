@@ -9,6 +9,7 @@ members = [
     "crates/cobbled-pkjs",
     "crates/cobble-config-webview",
     "crates/cobble-client",
+    "crates/cobble-ui",
     "crates/cobble",
 ]
 resolver = "2"
@@ -29,4 +30,7 @@ codegen-units = 64
 debug = "line-tables-only"
 
 [profile.dev.package."*"]
+debug = false
+
+[profile.dev.package.cobble-ui]
 debug = false

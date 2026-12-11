@@ -65,13 +65,17 @@ component RowButton inherits Rectangle {
     accessible-role: button;
     accessible-label: root.label + " " + root.app-name;
     accessible-enabled: root.enabled;
-    horizontal-stretch: 1; height: 48px; border-radius: 7px; background: Palette.bg;
-    border-width: row-button-focus.has-focus ? 2px : 0px; border-color: Palette.accent;
-    opacity: root.enabled ? 1.0 : 0.4;
-    Text {
-        text: root.label; color: root.danger ? Palette.red : Palette.accent;
-        font-size: 12px; font-weight: 600;
-        horizontal-alignment: center; vertical-alignment: center;
+    horizontal-stretch: 1; height: 48px;
+    Rectangle {
+        width: 100%; height: 100%;
+        border-radius: 7px; background: Palette.bg;
+        border-width: row-button-focus.has-focus ? 2px : 0px; border-color: Palette.accent;
+        opacity: root.enabled ? 1.0 : 0.4;
+        Text {
+            text: root.label; color: root.danger ? Palette.red : Palette.accent;
+            font-size: 12px; font-weight: 600;
+            horizontal-alignment: center; vertical-alignment: center;
+        }
     }
     row-button-focus := FocusScope {
         enabled: root.enabled;

@@ -1,0 +1,15 @@
+[package]
+name = "cobble-ui"
+version = "0.10.0"
+edition = "2024"
+description = "Compiled Slint UI definitions for the Cobble GUI."
+
+[dependencies]
+slint = { version = "1", default-features = false, features = [
+    "compat-1-2",
+    "backend-winit-wayland",
+    "renderer-software",
+] }
+
+[build-dependencies]
+slint-build = { version = "1", default-features = false, features = ["compat-1-18"] }

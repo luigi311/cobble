@@ -14,6 +14,7 @@ slint = { version = "1", default-features = false, features = [
     "backend-winit-wayland",
     "renderer-software",
 ] }
+cobble-ui = { path = "../cobble-ui" }
 cobble-client = { path = "../cobble-client" }
 cobble-db = { path = "../cobble-db" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "io-util", "net", "process", "signal", "fs"] }
@@ -26,9 +27,6 @@ serde_json = "1"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
-
-[build-dependencies]
-slint-build = "1"
 
 [dev-dependencies]
 png = "0.18"
