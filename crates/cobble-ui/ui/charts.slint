@@ -290,6 +290,22 @@ export component SessionList inherits VerticalLayout {
 
 // ─── Sleep stats panel ───────────────────────────────────────────────────────
 
+component StatTile inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <color> value-color: Palette.text;
+    in property <length> value-size: 16px;
+    in property <int> value-weight: 600;
+    in property <brush> fill: #1e1e40;
+    horizontal-stretch: 1;
+    background: root.fill; border-radius: 8px;
+    VerticalLayout {
+        padding: 10px; spacing: 4px;
+        Text { wrap: word-wrap; min-width: 0px; text: root.label; color: Palette.muted; font-size: 11px; }
+        Text { wrap: word-wrap; min-width: 0px; text: root.value; color: root.value-color; font-size: root.value-size; font-weight: root.value-weight; }
+    }
+}
+
 export component SleepStatsPanel inherits VerticalLayout {
     in property <SleepStats> stats;
 
@@ -312,20 +328,7 @@ export component SleepStatsPanel inherits VerticalLayout {
             // Row 1: Deep Sleep Avg | Stage Mix
             HorizontalLayout {
                 spacing: 10px;
-                // Deep sleep average
-                Rectangle {
-                    horizontal-stretch: 1;
-                    background: #1e1e40; border-radius: 8px;
-                    VerticalLayout {
-                        padding: 10px; spacing: 4px;
-                        Text { wrap: word-wrap; min-width: 0px; text: "Avg Deep Sleep"; color: Palette.muted; font-size: 11px; }
-                        Text { wrap: word-wrap; min-width: 0px;
-                            text: root.stats.deep-avg-label;
-                            color: Palette.deep-sleep;
-                            font-size: 18px; font-weight: 700;
-                        }
-                    }
-                }
+                StatTile { label: "Avg Deep Sleep"; value: root.stats.deep-avg-label; value-color: Palette.deep-sleep; value-size: 18px; value-weight: 700; }
                 // Stage mix
                 Rectangle {
                     horizontal-stretch: 1;
@@ -358,47 +361,15 @@ export component SleepStatsPanel inherits VerticalLayout {
             // Row 2: Avg Bedtime | Avg Wakeup
             HorizontalLayout {
                 spacing: 10px;
-                Rectangle {
-                    horizontal-stretch: 1;
-                    background: #1e1e40; border-radius: 8px;
-                    VerticalLayout {
-                        padding: 10px; spacing: 4px;
-                        Text { wrap: word-wrap; min-width: 0px; text: "Avg Bedtime"; color: Palette.muted; font-size: 11px; }
-                        Text { wrap: word-wrap; min-width: 0px; text: root.stats.avg-bedtime; color: Palette.text; font-size: 16px; font-weight: 600; }
-                    }
-                }
-                Rectangle {
-                    horizontal-stretch: 1;
-                    background: #1e1e40; border-radius: 8px;
-                    VerticalLayout {
-                        padding: 10px; spacing: 4px;
-                        Text { wrap: word-wrap; min-width: 0px; text: "Avg Wake-up"; color: Palette.muted; font-size: 11px; }
-                        Text { wrap: word-wrap; min-width: 0px; text: root.stats.avg-wakeup; color: Palette.text; font-size: 16px; font-weight: 600; }
-                    }
-                }
+                StatTile { label: "Avg Bedtime"; value: root.stats.avg-bedtime; }
+                StatTile { label: "Avg Wake-up"; value: root.stats.avg-wakeup; }
             }
 
             // Row 3: Highest | Lowest duration
             HorizontalLayout {
                 spacing: 10px;
-                Rectangle {
-                    horizontal-stretch: 1;
-                    background: #1e1e40; border-radius: 8px;
-                    VerticalLayout {
-                        padding: 10px; spacing: 4px;
-                        Text { wrap: word-wrap; min-width: 0px; text: "Longest Night"; color: Palette.muted; font-size: 11px; }
-                        Text { wrap: word-wrap; min-width: 0px; text: root.stats.highest-dur; color: Palette.green; font-size: 16px; font-weight: 600; }
-                    }
-                }
-                Rectangle {
-                    horizontal-stretch: 1;
-                    background: #1e1e40; border-radius: 8px;
-                    VerticalLayout {
-                        padding: 10px; spacing: 4px;
-                        Text { wrap: word-wrap; min-width: 0px; text: "Shortest Night"; color: Palette.muted; font-size: 11px; }
-                        Text { wrap: word-wrap; min-width: 0px; text: root.stats.lowest-dur; color: Palette.orange; font-size: 16px; font-weight: 600; }
-                    }
-                }
+                StatTile { label: "Longest Night"; value: root.stats.highest-dur; value-color: Palette.green; }
+                StatTile { label: "Shortest Night"; value: root.stats.lowest-dur; value-color: Palette.orange; }
             }
         }
     }
@@ -537,60 +508,20 @@ export component HeartStatsPanel inherits VerticalLayout {
             padding: 14px; spacing: 10px;
 
             // Row 1: overall average across the full width
-            Rectangle {
-                horizontal-stretch: 1;
-                background: #401e2a; border-radius: 8px;
-                VerticalLayout {
-                    padding: 10px; spacing: 4px;
-                    Text { wrap: word-wrap; min-width: 0px; text: "Avg Heart Rate"; color: Palette.muted; font-size: 11px; }
-                    Text { wrap: word-wrap; min-width: 0px; text: root.stats.average-label; color: Palette.red; font-size: 18px; font-weight: 700; }
-                }
-            }
+            StatTile { label: "Avg Heart Rate"; value: root.stats.average-label; value-color: Palette.red; value-size: 18px; value-weight: 700; fill: #401e2a; }
 
             // Row 2: resting average | sleeping average
             HorizontalLayout {
                 spacing: 10px;
-                Rectangle {
-                    horizontal-stretch: 1;
-                    background: #1e1e40; border-radius: 8px;
-                    VerticalLayout {
-                        padding: 10px; spacing: 4px;
-                        Text { wrap: word-wrap; min-width: 0px; text: "Avg Resting HR"; color: Palette.muted; font-size: 11px; }
-                        Text { wrap: word-wrap; min-width: 0px; text: root.stats.resting-label; color: Palette.accent; font-size: 18px; font-weight: 700; }
-                    }
-                }
-                Rectangle {
-                    horizontal-stretch: 1;
-                    background: #1e1e40; border-radius: 8px;
-                    VerticalLayout {
-                        padding: 10px; spacing: 4px;
-                        Text { wrap: word-wrap; min-width: 0px; text: "Avg Sleeping HR"; color: Palette.muted; font-size: 11px; }
-                        Text { wrap: word-wrap; min-width: 0px; text: root.stats.sleeping-label; color: Palette.deep-sleep; font-size: 18px; font-weight: 700; }
-                    }
-                }
+                StatTile { label: "Avg Resting HR"; value: root.stats.resting-label; value-color: Palette.accent; value-size: 18px; value-weight: 700; }
+                StatTile { label: "Avg Sleeping HR"; value: root.stats.sleeping-label; value-color: Palette.deep-sleep; value-size: 18px; value-weight: 700; }
             }
 
             // Row 3: lowest sample | highest sample
             HorizontalLayout {
                 spacing: 10px;
-                Rectangle {
-                    horizontal-stretch: 1;
-                    background: #1e1e40; border-radius: 8px;
-                    VerticalLayout {
-                        padding: 10px; spacing: 4px;
-                        Text { wrap: word-wrap; min-width: 0px; text: "Lowest HR"; color: Palette.muted; font-size: 11px; }
-                        Text { wrap: word-wrap; min-width: 0px; text: root.stats.lowest-label; color: Palette.green; font-size: 18px; font-weight: 700; }
-                    }
-                }
-                Rectangle {
-                    horizontal-stretch: 1;
-                    background: #1e1e40; border-radius: 8px;
-                    VerticalLayout {
-                        padding: 10px; spacing: 4px;
-                        Text { wrap: word-wrap; min-width: 0px; text: "Highest HR"; color: Palette.muted; font-size: 11px; }
-                        Text { wrap: word-wrap; min-width: 0px; text: root.stats.highest-label; color: Palette.orange; font-size: 18px; font-weight: 700; }
-                    }
-                }
+                StatTile { label: "Lowest HR"; value: root.stats.lowest-label; value-color: Palette.green; value-size: 18px; value-weight: 700; }
+                StatTile { label: "Highest HR"; value: root.stats.highest-label; value-color: Palette.orange; value-size: 18px; value-weight: 700; }
             }
         }
     }

@@ -6,6 +6,8 @@ use std::time::Duration;
 use tracing::{debug, trace, warn};
 
 static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
     reqwest::Client::builder()
         .user_agent("cobbled/0.5")
         .timeout(Duration::from_secs(15))

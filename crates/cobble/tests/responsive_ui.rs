@@ -1,9 +1,9 @@
 //! Native software-renderer fixtures. No daemon, watch, or display server is used.
 //! Set COBBLE_UI_SNAPSHOTS=/absolute/path to save PNGs for visual review.
-slint::include_modules!();
+use cobble_ui::*;
 
 slint::slint! {
-    import { NumericSetting, PeriodControl } from "../ui/widgets.slint";
+    import { NumericSetting, PeriodControl } from "../../cobble-ui/ui/widgets.slint";
     export component StepperProbe inherits Window {
         in-out property <int> value: 50;
         NumericSetting {
@@ -478,8 +478,26 @@ fn store_browsing_and_install() {
     w.set_action_progress(40);
     w.set_action_status("Installing Weather Station Deluxe Edition…".into());
     snapshot(&w, &clock, "360x720-store-installing");
-    w.set_action_busy(false);
     w.set_action_progress(-1);
+
+    // A running action stays cancellable while details load or after they fail.
+    w.on_cancel_app_configuration(record("cancel"));
+    w.set_action_cancellable(true);
+    for (loading, error) in [(true, ""), (false, "The app store could not be reached.")] {
+        store.set_detail_loading(loading);
+        store.set_detail_error(error.into());
+        snapshot(&w, &clock, "navigation");
+        for y in (300..640).step_by(20) {
+            click(&sw, 180., y as f32);
+        }
+        assert!(
+            take().iter().any(|event| event == "cancel"),
+            "cancel must be reachable (loading: {loading})"
+        );
+    }
+    store.set_detail_error("".into());
+    w.set_action_cancellable(false);
+    w.set_action_busy(false);
     w.set_action_status("".into());
 
     click(&sw, 36., 28.);

@@ -8,7 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+pub mod datalog;
 mod weather;
+pub use datalog::DatalogData;
 pub use weather::{
     MAX_DAILY, MAX_HOURLY, WeatherDailyForecast, WeatherForecast, WeatherHourlyForecast,
 };

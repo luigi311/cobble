@@ -131,6 +131,8 @@ pub(crate) struct IntervalsIcuClient {
 
 impl IntervalsIcuClient {
     pub(crate) fn new() -> anyhow::Result<Self> {
+        #[allow(deprecated)]
+        let _ = rustls::crypto::ring::default_provider().install_default();
         let http = reqwest::Client::builder()
             .user_agent("cobbled/0.6")
             .timeout(Duration::from_secs(15))

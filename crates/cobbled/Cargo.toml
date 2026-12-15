@@ -15,22 +15,22 @@ cobble-config = { path = "../cobble-config" }
 cobble-db = { path = "../cobble-db" }
 cobble-pkjs-protocol = { path = "../cobble-pkjs-protocol" }
 zbus = { version = "6", default-features = false, features = ["tokio", "proxy", "service", "tracing"] }
-tokio = { version = "1", features = ["full"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "io-util", "net", "process", "signal", "fs"] }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 toml = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 clap = { version = "4", features = ["derive"] }
-futures = "0.3"
+futures-util = "0.3"
 png = "0.18"
 notify = "8"
 serde_json = "1"
 sha2 = "0.11"
 hostname = "0.4"
-chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 fastrand = "2"
 httpdate = "1"
-reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
-ashpd = { version = "0.13", default-features = false, features = ["location", "tokio"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tempfile = "3"

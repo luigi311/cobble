@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bluer::{AdapterEvent, Address, Device};
-use futures::StreamExt;
+use futures_util::StreamExt;
 use tokio::sync::watch;
 use tokio::time::timeout;
 use tracing::{debug, info, trace, warn};
@@ -763,7 +763,7 @@ async fn wait_for_link_loss<E, C, CF>(
     mut connected: C,
 ) -> &'static str
 where
-    E: futures::Stream<Item = bluer::DeviceEvent> + Unpin,
+    E: futures_util::Stream<Item = bluer::DeviceEvent> + Unpin,
     C: FnMut() -> CF,
     CF: std::future::Future<Output = Result<bool, bluer::Error>>,
 {
@@ -884,7 +884,7 @@ mod tests {
                 Duration::from_secs(1),
                 wait_for_link_loss(
                     transport,
-                    with_events.then(futures::stream::pending::<bluer::DeviceEvent>),
+                    with_events.then(futures_util::stream::pending::<bluer::DeviceEvent>),
                     tokio::time::interval(Duration::from_millis(1)),
                     || std::future::ready(checks.pop_front().expect("unexpected extra poll")),
                 ),
@@ -899,7 +899,7 @@ mod tests {
     #[tokio::test]
     async fn connection_monitor_detects_bluez_events_without_waiting_for_poll() {
         let (_status, transport) = watch::channel(TransportStatus::Ready);
-        let events = futures::stream::iter([
+        let events = futures_util::stream::iter([
             bluer::DeviceEvent::PropertyChanged(bluer::DeviceProperty::Connected(true)),
             bluer::DeviceEvent::PropertyChanged(bluer::DeviceProperty::Connected(false)),
         ]);
@@ -924,7 +924,7 @@ mod tests {
             Duration::from_secs(1),
             wait_for_link_loss(
                 transport,
-                Some(futures::stream::pending::<bluer::DeviceEvent>()),
+                Some(futures_util::stream::pending::<bluer::DeviceEvent>()),
                 tokio::time::interval(Duration::from_millis(1)),
                 || {
                     status.send_replace(TransportStatus::Closed);
@@ -947,7 +947,7 @@ mod tests {
             Duration::from_secs(1),
             wait_for_link_loss(
                 transport,
-                None::<futures::stream::Pending<bluer::DeviceEvent>>,
+                None::<futures_util::stream::Pending<bluer::DeviceEvent>>,
                 tokio::time::interval(Duration::from_millis(1)),
                 || {
                     std::future::ready(Err(bluer::Error {
@@ -1165,7 +1165,7 @@ mod tests {
         assert!(Arc::ptr_eq(&pebble.lifecycle, &replacement.lifecycle));
         drop(pebble);
         let mut reconnect = Box::pin(replacement.lifecycle.operation.clone().lock_owned());
-        assert!(futures::poll!(reconnect.as_mut()).is_pending());
+        assert!(futures_util::poll!(reconnect.as_mut()).is_pending());
         release.send(()).unwrap();
         let _operation = timeout(Duration::from_secs(1), reconnect).await.unwrap();
     }
@@ -1208,7 +1208,7 @@ mod tests {
             status.changed().await.unwrap();
         }
         let mut waiting = Box::pin(done.wait());
-        assert!(futures::poll!(waiting.as_mut()).is_pending());
+        assert!(futures_util::poll!(waiting.as_mut()).is_pending());
         release.send(()).unwrap();
         timeout(Duration::from_secs(1), waiting)
             .await
@@ -1253,11 +1253,11 @@ mod tests {
             .push(request);
         let done = pebble.clear_connection().unwrap();
         let mut cancelled = Box::pin(done.wait());
-        assert!(futures::poll!(cancelled.as_mut()).is_pending());
+        assert!(futures_util::poll!(cancelled.as_mut()).is_pending());
         drop(cancelled);
         let pending = pebble.lifecycle.cleanup.lock().unwrap().pending().unwrap();
         let mut reconnect = Box::pin(pending.wait());
-        assert!(futures::poll!(reconnect.as_mut()).is_pending());
+        assert!(futures_util::poll!(reconnect.as_mut()).is_pending());
         release.send(()).unwrap();
         timeout(Duration::from_secs(1), reconnect)
             .await
@@ -1283,7 +1283,7 @@ mod tests {
                 Ok(())
             },
         ));
-        assert!(futures::poll!(retry.as_mut()).is_pending());
+        assert!(futures_util::poll!(retry.as_mut()).is_pending());
         pebble.disconnect().await;
         release.send(()).unwrap();
         assert!(matches!(retry.await, Err(PebbleError::NotConnected)));
@@ -1322,7 +1322,7 @@ mod tests {
             wait.await.unwrap();
             Ok(test_transport(TransportMode::Forward).0)
         }));
-        assert!(futures::poll!(setup.as_mut()).is_pending());
+        assert!(futures_util::poll!(setup.as_mut()).is_pending());
         pebble.disconnect().await;
         release.send(()).unwrap();
         assert!(matches!(setup.await, Err(PebbleError::NotConnected)));
@@ -1356,7 +1356,7 @@ mod tests {
                 started_forward.store(true, Ordering::SeqCst);
                 Ok(test_transport(TransportMode::Forward).0)
             }));
-            assert!(futures::poll!(setup.as_mut()).is_pending());
+            assert!(futures_util::poll!(setup.as_mut()).is_pending());
             stopping.await.unwrap();
             assert!(!started_forward.load(Ordering::SeqCst));
             if disconnect {
@@ -1403,7 +1403,7 @@ mod tests {
             }
             Ok::<(), PebbleError>(())
         });
-        assert!(futures::poll!(pairing.as_mut()).is_pending());
+        assert!(futures_util::poll!(pairing.as_mut()).is_pending());
         pebble.disconnect().await;
         release.send(()).unwrap();
         assert!(matches!(pairing.await, Err(PebbleError::NotConnected)));
@@ -1425,10 +1425,10 @@ mod tests {
             .unwrap();
         running.await.unwrap();
         let mut disconnect = Box::pin(pebble.disconnect());
-        assert!(futures::poll!(disconnect.as_mut()).is_pending());
+        assert!(futures_util::poll!(disconnect.as_mut()).is_pending());
         assert!(pebble.inner.lock().unwrap().connection_requests.is_empty());
         let mut pending_pair = Box::pin(request.wait());
-        assert!(futures::poll!(pending_pair.as_mut()).is_pending());
+        assert!(futures_util::poll!(pending_pair.as_mut()).is_pending());
         release.send(()).unwrap();
         timeout(Duration::from_secs(1), disconnect).await.unwrap();
         pending_pair.await.unwrap();

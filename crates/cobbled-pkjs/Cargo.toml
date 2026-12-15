@@ -13,12 +13,13 @@ anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 cobble-pkjs-protocol = { path = "../cobble-pkjs-protocol" }
 rquickjs = "0.14"
-reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls"] }
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-zip = { version = "9", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 uuid = "1"
 
 [dev-dependencies]

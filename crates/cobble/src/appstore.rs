@@ -400,6 +400,8 @@ pub struct AppStore {
 
 impl AppStore {
     pub fn new() -> anyhow::Result<Self> {
+        #[allow(deprecated)]
+        let _ = rustls::crypto::ring::default_provider().install_default();
         Ok(Self {
             http: reqwest::Client::builder()
                 .user_agent(concat!("cobble/", env!("CARGO_PKG_VERSION")))

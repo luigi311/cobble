@@ -6,15 +6,15 @@ description = "Talk to a Pebble smartwatch over Bluetooth Low Energy from Linux.
 
 [dependencies]
 cobble-contracts = { path = "../cobble-contracts" }
-bluer = { version = "0.17", features = ["full"] }
+bluer = { version = "0.17", features = ["bluetoothd"] }
 dbus = { version = "0.9", features = ["vendored"] }
 dbus-tokio = "0.7"
-tokio = { version = "1", features = ["full"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "io-util", "net", "process", "signal", "fs"] }
 uuid = { version = "1", features = ["v4"] }
 thiserror = "2"
 tracing = "0.1"
-futures = "0.3"
-chrono = { version = "0.4", features = ["now"] }
+futures-util = "0.3"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 iana-time-zone = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
